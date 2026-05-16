@@ -1,18 +1,17 @@
 "use client";
 import React, { useState } from "react";
+import { useRouter } from "next/navigation";
 import { Icon } from "../Icon";
 import { Garment } from "../Garment";
 import { ProductCard } from "../Chrome";
 import { useProducts } from "@/lib/queries";
-import type { CartItem, Route } from "@/lib/types";
+import { useCart } from "@/lib/store";
+import type { CartItem } from "@/lib/types";
 
-type Props = {
-  cart: CartItem[];
-  setCart: (c: CartItem[]) => void;
-  setRoute: (r: Route) => void;
-};
-
-export function CartScreen({ cart, setCart, setRoute }: Props) {
+export function CartScreen() {
+  const router = useRouter();
+  const { cart, setCart } = useCart();
+  const setRoute = (r: string) => router.push(r === "home" ? "/" : `/${r}`);
   const { data: PRODUCTS = [] } = useProducts();
   const [promo, setPromo] = useState("");
   const [promoApplied, setPromoApplied] = useState(false);
@@ -26,7 +25,8 @@ export function CartScreen({ cart, setCart, setRoute }: Props) {
     setCart(cart.filter((_, i) => i !== idx));
   }
 
-  const subtotal = cart.reduce((s, i) => s + i.product.price * i.qty, 0);
+  const lineTotal = (i: CartItem) => (i.product.price + (i.design_price_cents ?? 0) / 100) * i.qty;
+  const subtotal = cart.reduce((s, i) => s + lineTotal(i), 0);
   const shipping = subtotal >= 80 || subtotal === 0 ? 0 : 8;
   const discount = promoApplied ? Math.round(subtotal * 0.1) : 0;
   const total = subtotal + shipping - discount;
@@ -91,7 +91,7 @@ export function CartScreen({ cart, setCart, setRoute }: Props) {
                 </div>
               </div>
               <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 8 }}>
-                <span className="cart-item__price">${item.product.price * item.qty}</span>
+                <span className="cart-item__price">${lineTotal(item).toFixed(2)}</span>
                 <div style={{ display: "flex", gap: 4 }}>
                   {item.custom && <button className="iconbtn" style={{ width: 28, height: 28 }} title="Edit design" onClick={() => setRoute("customizer")}>
                     <Icon.text width="12" height="12"/>

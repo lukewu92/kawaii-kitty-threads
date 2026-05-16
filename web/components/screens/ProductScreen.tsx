@@ -1,20 +1,19 @@
 "use client";
 import React, { useState } from "react";
+import { useRouter } from "next/navigation";
 import { Icon } from "../Icon";
 import { Garment } from "../Garment";
 import { ProductCard } from "../Chrome";
 import { useProducts } from "@/lib/queries";
-import type { Product, Route, CartItem } from "@/lib/types";
+import { useCart } from "@/lib/store";
+import type { Product } from "@/lib/types";
 
-type Props = {
-  product: Product;
-  openCustomizer: (p?: Product) => void;
-  openProduct: (p: Product) => void;
-  addToCart: (i: CartItem) => void;
-  setRoute: (r: Route) => void;
-};
-
-export function ProductScreen({ product, openCustomizer, openProduct, addToCart, setRoute }: Props) {
+export function ProductScreen({ product }: { product: Product }) {
+  const router = useRouter();
+  const { addToCart } = useCart();
+  const openCustomizer = (p?: Product) => router.push(p ? `/customizer?product=${p.id}` : "/customizer");
+  const openProduct = (p: Product) => router.push(`/products/${p.id}`);
+  const setRoute = (r: string) => router.push(r === "home" ? "/" : `/${r}`);
   const { data: PRODUCTS = [] } = useProducts();
   const [color, setColor] = useState(product.colors[0]);
   const [size, setSize] = useState(product.sizes[Math.min(2, product.sizes.length - 1)]);
@@ -22,7 +21,9 @@ export function ProductScreen({ product, openCustomizer, openProduct, addToCart,
   const [qty, setQty] = useState(1);
 
   const views = ["FRONT", "BACK", "DETAIL"];
-  const related = PRODUCTS.filter(p => p.cat === product.cat && p.id !== product.id).slice(0, 4);
+  const related = PRODUCTS
+    .filter(p => p.id !== product.id && p.categories.some(c => product.categories.includes(c)))
+    .slice(0, 4);
 
   return (
     <div className="container container--wide" style={{ paddingTop: 24, paddingBottom: 60 }}>
@@ -56,7 +57,7 @@ export function ProductScreen({ product, openCustomizer, openProduct, addToCart,
         </div>
 
         <div>
-          <div className="eyebrow mb-2">/ {product.cat.toUpperCase()} · NO. {product.id.slice(1)}</div>
+          <div className="eyebrow mb-2">/ {product.primary_category.toUpperCase()} · NO. {product.id.slice(1)}</div>
           <h1 className="pdp__title">{product.name}</h1>
           <div style={{ display: "flex", alignItems: "center", gap: 16, marginTop: 8 }}>
             <div className="pdp__price">${product.price}</div>

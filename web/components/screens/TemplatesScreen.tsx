@@ -1,10 +1,13 @@
 "use client";
 import React, { useState } from "react";
+import { useRouter } from "next/navigation";
 import { TemplateCard } from "../Chrome";
 import { useTemplates } from "@/lib/queries";
-import type { Template, Route } from "@/lib/types";
+import type { Template } from "@/lib/types";
 
-export function TemplatesScreen({ openTemplate }: { setRoute: (r: Route) => void; openTemplate: (t: Template) => void }) {
+export function TemplatesScreen() {
+  const router = useRouter();
+  const openTemplate = (t: Template) => router.push(`/customizer?template=${t.id}`);
   const { data: TEMPLATES = [] } = useTemplates();
   const [tag, setTag] = useState("all");
   const tags = ["all", ...Array.from(new Set(TEMPLATES.map(t => t.vibe)))];

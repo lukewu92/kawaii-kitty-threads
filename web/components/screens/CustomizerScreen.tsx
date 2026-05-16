@@ -3,8 +3,13 @@ import React, { useState, useRef, useEffect, useMemo, useCallback } from "react"
 import { Icon } from "../Icon";
 import { Garment } from "../Garment";
 import { TemplateArt } from "../TemplateArt";
-import { useProducts, useTemplates, useCategories, useCustomizerSession, useSaveCustomizerSession } from "@/lib/queries";
+import { useRouter } from "next/navigation";
+import { useProducts, useTemplates, useCategories, useCustomizerSession, useSaveCustomizerSession, useGarmentViews, usePrintSizeTiers } from "@/lib/queries";
+import { useCart } from "@/lib/store";
+import { computeDesignPrice } from "@/lib/pricing";
 import type { Product, Template, Route, CartItem, Layer, ViewKey, TemplateArtKind } from "@/lib/types";
+import { CustomizerCanvas } from "../CustomizerCanvas";
+import { TemplatePreview } from "../TemplatePreview";
 
 type LIBStamp = { id: string; label: string; kind: "glyph" | "stamp" | "round" };
 
@@ -28,10 +33,33 @@ const FONT_PRESETS = [
   { id: "bungee",   name: "BUNGEE",    family: "'Bungee', Impact, sans-serif",              sample: "AbcDef" },
 ];
 
+// Reference print-area edge (in px) the original templates were designed
+// against. Layer fractions are produced by dividing pixel values by this.
+const REF = 400;
+const F = (px: number) => px / REF; // px → fraction helper for migration
+
+// Legacy customizer_sessions and templates rows may still hold raw pixel
+// values. Detect and convert at load time (px values are typically > 1).
+function normalizeLegacyLayer(l: Layer): Layer {
+  const big = (n: number | undefined) => typeof n === "number" && Math.abs(n) > 1;
+  const out: Layer = { ...l } as Layer;
+  if (big(out.x)) out.x = out.x / REF;
+  if (big(out.y)) out.y = out.y / REF;
+  if (out.type === "text") {
+    const t = out as typeof out & { size: number; boxWidth?: number };
+    if (big(t.size)) t.size = t.size / REF;
+    if (typeof t.boxWidth === "number" && t.boxWidth > 1) t.boxWidth = t.boxWidth / REF;
+  }
+  return out;
+}
+const normalizeLayers = (ls: Layer[]): Layer[] => ls.map(normalizeLegacyLayer);
+const normalizeLayersByView = (lbv: Record<string, Layer[]>): Record<string, Layer[]> =>
+  Object.fromEntries(Object.entries(lbv).map(([k, v]) => [k, normalizeLayers(v)]));
+
 const STARTER_LAYERS: Layer[] = [
-  { id: "l1", type: "text",  name: "LOCAL DELIVERY", text: "LOCAL DELIVERY", font: "anton",  size: 64, color: "#A53B2E", x: 0,   y: -40, rot: 0, scale: 1, visible: true, locked: false },
-  { id: "l2", type: "text",  name: "EST 2024 / NO 7", text: "EST. 2024 / NO. 7", font: "mono", size: 12, color: "#1F1B16", x: 0, y: 40, rot: 0, scale: 1, visible: true, locked: false },
-  { id: "l3", type: "shape", name: "Frame line", shape: "line", color: "#1F1B16", x: 0, y: 10, scale: 1, visible: true, locked: false },
+  { id: "l1", type: "text",  name: "LOCAL DELIVERY", text: "LOCAL DELIVERY", font: "anton",  size: F(64), color: "#A53B2E", x: 0,    y: F(-40), rot: 0, scale: 1, visible: true, locked: false },
+  { id: "l2", type: "text",  name: "EST 2024 / NO 7", text: "EST. 2024 / NO. 7", font: "mono", size: F(12), color: "#1F1B16", x: 0, y: F(40), rot: 0, scale: 1, visible: true, locked: false },
+  { id: "l3", type: "shape", name: "Frame line", shape: "line", color: "#1F1B16", x: 0, y: F(10), scale: 1, visible: true, locked: false },
 ];
 
 function makeTemplateLayers(art: TemplateArtKind): Layer[] | null {
@@ -39,48 +67,48 @@ function makeTemplateLayers(art: TemplateArtKind): Layer[] | null {
   switch (art) {
     case "delivery":
       return [
-        { id: t(1), type: "text", name: "LOCAL", text: "LOCAL", font: "anton", size: 52, color: "#A53B2E", x: 0, y: -50, rot: -3, scale: 1, visible: true, locked: false },
-        { id: t(2), type: "text", name: "DELIVERY", text: "DELIVERY", font: "anton", size: 72, color: "#A53B2E", x: 0, y: 10, rot: -3, scale: 1, visible: true, locked: false },
-        { id: t(3), type: "text", name: "EST 2024", text: "EST. 2024 / NO. 7", font: "mono", size: 11, color: "#1F1B16", x: 0, y: 64, rot: 0, scale: 1, visible: true, locked: false },
+        { id: t(1), type: "text", name: "LOCAL", text: "LOCAL", font: "anton", size: F(52), color: "#A53B2E", x: 0, y: F(-50), rot: -3, scale: 1, visible: true, locked: false },
+        { id: t(2), type: "text", name: "DELIVERY", text: "DELIVERY", font: "anton", size: F(72), color: "#A53B2E", x: 0, y: F(10), rot: -3, scale: 1, visible: true, locked: false },
+        { id: t(3), type: "text", name: "EST 2024", text: "EST. 2024 / NO. 7", font: "mono", size: F(11), color: "#1F1B16", x: 0, y: F(64), rot: 0, scale: 1, visible: true, locked: false },
       ];
     case "garage":
       return [
-        { id: t(1), type: "text", name: "GARAGE", text: "GARAGE", font: "bungee", size: 42, color: "#1F1B16", x: 0, y: -30, rot: 2, scale: 1, visible: true, locked: false },
-        { id: t(2), type: "text", name: "SALE", text: "SALE", font: "bungee", size: 64, color: "#A53B2E", x: 0, y: 30, rot: 2, scale: 1, visible: true, locked: false },
+        { id: t(1), type: "text", name: "GARAGE", text: "GARAGE", font: "bungee", size: F(42), color: "#1F1B16", x: 0, y: F(-30), rot: 2, scale: 1, visible: true, locked: false },
+        { id: t(2), type: "text", name: "SALE", text: "SALE", font: "bungee", size: F(64), color: "#A53B2E", x: 0, y: F(30), rot: 2, scale: 1, visible: true, locked: false },
       ];
     case "sunset":
       return [
-        { id: t(1), type: "shape", name: "Sun", shape: "circle", color: "#FF7A2E", x: 0, y: -20, scale: 1.8, visible: true, locked: false },
-        { id: t(2), type: "text", name: "SUNSET LOOP", text: "SUNSET LOOP", font: "anton", size: 32, color: "#1F1B16", x: 0, y: 40, rot: 0, scale: 1, visible: true, locked: false },
+        { id: t(1), type: "shape", name: "Sun", shape: "circle", color: "#FF7A2E", x: 0, y: F(-20), scale: 1.8, visible: true, locked: false },
+        { id: t(2), type: "text", name: "SUNSET LOOP", text: "SUNSET LOOP", font: "anton", size: F(32), color: "#1F1B16", x: 0, y: F(40), rot: 0, scale: 1, visible: true, locked: false },
       ];
     case "cat":
       return [
-        { id: t(1), type: "image", name: "Cat", src: "/assets/brand-logo.png", x: 0, y: -28, scale: 0.9, rot: 0, visible: true, locked: false },
-        { id: t(2), type: "text",  name: "CAT CLUB", text: "CAT CLUB", font: "anton", size: 32, color: "#1F1B16", x: 0, y: 60, rot: 0, scale: 1, visible: true, locked: false },
+        { id: t(1), type: "image", name: "Cat", src: "/assets/brand-logo.png", x: 0, y: F(-28), scale: 0.9, rot: 0, visible: true, locked: false },
+        { id: t(2), type: "text",  name: "CAT CLUB", text: "CAT CLUB", font: "anton", size: F(32), color: "#1F1B16", x: 0, y: F(60), rot: 0, scale: 1, visible: true, locked: false },
       ];
     case "numeric":
       return [
-        { id: t(1), type: "text", name: "WORKSHOP", text: "WORKSHOP", font: "mono", size: 13, color: "#1F1B16", x: 0, y: -60, rot: 0, scale: 1, visible: true, locked: false },
-        { id: t(2), type: "text", name: "07", text: "07", font: "anton", size: 110, color: "#A53B2E", x: 0, y: 4, rot: 0, scale: 1, visible: true, locked: false },
-        { id: t(3), type: "text", name: "EST 2024", text: "/ EST 2024", font: "mono", size: 12, color: "#1F1B16", x: 0, y: 64, rot: 0, scale: 1, visible: true, locked: false },
+        { id: t(1), type: "text", name: "WORKSHOP", text: "WORKSHOP", font: "mono", size: F(13), color: "#1F1B16", x: 0, y: F(-60), rot: 0, scale: 1, visible: true, locked: false },
+        { id: t(2), type: "text", name: "07", text: "07", font: "anton", size: F(110), color: "#A53B2E", x: 0, y: F(4), rot: 0, scale: 1, visible: true, locked: false },
+        { id: t(3), type: "text", name: "EST 2024", text: "/ EST 2024", font: "mono", size: F(12), color: "#1F1B16", x: 0, y: F(64), rot: 0, scale: 1, visible: true, locked: false },
       ];
     case "gift":
       return [
-        { id: t(1), type: "text", name: "WORLD'S", text: "WORLD'S", font: "mono", size: 14, color: "#1F1B16", x: 0, y: -50, rot: 0, scale: 1, visible: true, locked: false },
-        { id: t(2), type: "text", name: "BEST MOM", text: "BEST MOM", font: "anton", size: 40, color: "#1F1B16", x: 0, y: -10, rot: 0, scale: 1, visible: true, locked: false },
-        { id: t(3), type: "shape", name: "Star", shape: "star", color: "#A53B2E", x: 0, y: 50, scale: 1.4, visible: true, locked: false },
+        { id: t(1), type: "text", name: "WORLD'S", text: "WORLD'S", font: "mono", size: F(14), color: "#1F1B16", x: 0, y: F(-50), rot: 0, scale: 1, visible: true, locked: false },
+        { id: t(2), type: "text", name: "BEST MOM", text: "BEST MOM", font: "anton", size: F(40), color: "#1F1B16", x: 0, y: F(-10), rot: 0, scale: 1, visible: true, locked: false },
+        { id: t(3), type: "shape", name: "Star", shape: "star", color: "#A53B2E", x: 0, y: F(50), scale: 1.4, visible: true, locked: false },
       ];
     case "diner":
       return [
-        { id: t(1), type: "text", name: "— OPEN —", text: "— OPEN —", font: "mono", size: 14, color: "#1F1B16", x: 0, y: -50, rot: 0, scale: 1, visible: true, locked: false },
-        { id: t(2), type: "text", name: "LATE", text: "LATE", font: "anton", size: 78, color: "#A53B2E", x: 0, y: 4, rot: 0, scale: 1, visible: true, locked: false },
-        { id: t(3), type: "text", name: "24 HRS / DINER", text: "24 HRS / DINER", font: "mono", size: 12, color: "#1F1B16", x: 0, y: 60, rot: 0, scale: 1, visible: true, locked: false },
+        { id: t(1), type: "text", name: "— OPEN —", text: "— OPEN —", font: "mono", size: F(14), color: "#1F1B16", x: 0, y: F(-50), rot: 0, scale: 1, visible: true, locked: false },
+        { id: t(2), type: "text", name: "LATE", text: "LATE", font: "anton", size: F(78), color: "#A53B2E", x: 0, y: F(4), rot: 0, scale: 1, visible: true, locked: false },
+        { id: t(3), type: "text", name: "24 HRS / DINER", text: "24 HRS / DINER", font: "mono", size: F(12), color: "#1F1B16", x: 0, y: F(60), rot: 0, scale: 1, visible: true, locked: false },
       ];
     case "stamp":
       return [
-        { id: t(1), type: "text", name: "NO. 7", text: "NO. 7", font: "anton", size: 24, color: "#1F1B16", x: -40, y: -30, rot: -6, scale: 1, visible: true, locked: false },
-        { id: t(2), type: "text", name: "★", text: "★", font: "anton", size: 36, color: "#A53B2E", x: 40, y: -30, rot: 4, scale: 1, visible: true, locked: false },
-        { id: t(3), type: "text", name: "APPROVED", text: "APPROVED", font: "mono", size: 14, color: "#A53B2E", x: 0, y: 40, rot: -3, scale: 1, visible: true, locked: false },
+        { id: t(1), type: "text", name: "NO. 7", text: "NO. 7", font: "anton", size: F(24), color: "#1F1B16", x: F(-40), y: F(-30), rot: -6, scale: 1, visible: true, locked: false },
+        { id: t(2), type: "text", name: "★", text: "★", font: "anton", size: F(36), color: "#A53B2E", x: F(40), y: F(-30), rot: 4, scale: 1, visible: true, locked: false },
+        { id: t(3), type: "text", name: "APPROVED", text: "APPROVED", font: "mono", size: F(14), color: "#A53B2E", x: 0, y: F(40), rot: -3, scale: 1, visible: true, locked: false },
       ];
     default:
       return null;
@@ -90,35 +118,38 @@ function makeTemplateLayers(art: TemplateArtKind): Layer[] | null {
 type Props = {
   initialProduct?: Product | null;
   initialTemplate?: Template | null;
-  addToCart: (i: CartItem) => void;
-  setRoute: (r: Route) => void;
 };
 
 type LayersByView = Record<ViewKey, Layer[]>;
 
-export function CustomizerScreen({ initialProduct, initialTemplate, addToCart, setRoute }: Props) {
+export function CustomizerScreen({ initialProduct, initialTemplate }: Props) {
+  const router = useRouter();
+  const { addToCart } = useCart();
+  const setRoute = (r: string) => router.push(r === "home" ? "/" : `/${r}`);
   const { data: PRODUCTS = [] } = useProducts();
   const { data: TEMPLATES = [] } = useTemplates();
   const { data: CATEGORIES = [] } = useCategories();
   const { data: cloudSession, isFetched: cloudFetched } = useCustomizerSession();
   const saveSession = useSaveCustomizerSession();
+  const { data: allGarmentViews = [] } = useGarmentViews();
+  const { data: tiers = [] } = usePrintSizeTiers();
 
+  // Templates are universal — applying one doesn't change the blank.
   const seedProduct = useMemo(() => {
-    if (initialTemplate) {
-      const match = PRODUCTS.find(p => p.garment === initialTemplate.garment);
-      if (match) return match;
-    }
     return initialProduct || PRODUCTS[0];
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const [product, setProduct] = useState<Product>(seedProduct);
   const [garmentColor, setGarmentColor] = useState<string>(seedProduct?.colors[0] ?? "#F2EBDC");
-  const [view, setView] = useState<ViewKey>("front");
+  const initialView = (initialTemplate?.target_view ?? "front") as ViewKey;
+  const [view, setView] = useState<ViewKey>(initialView);
   const [activePanel, setActivePanel] = useState<"layers"|"text"|"images"|"shapes">("layers");
 
   const seedLayers = useMemo<Layer[]>(() => {
     if (!initialTemplate) return STARTER_LAYERS;
-    return makeTemplateLayers(initialTemplate.art) || STARTER_LAYERS;
+    return (initialTemplate.layers && initialTemplate.layers.length > 0)
+      ? normalizeLayers(initialTemplate.layers)
+      : (makeTemplateLayers(initialTemplate.art) || STARTER_LAYERS);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -138,7 +169,7 @@ export function CustomizerScreen({ initialProduct, initialTemplate, addToCart, s
     const p = PRODUCTS.find(x => x.id === cloudSession.product_id);
     if (p) { setProduct(p); setGarmentColor(cloudSession.garment_color || p.colors[0]); }
     if (cloudSession.view) setView(cloudSession.view);
-    if (cloudSession.layers_by_view) setLayersByView(cloudSession.layers_by_view as LayersByView);
+    if (cloudSession.layers_by_view) setLayersByView(normalizeLayersByView(cloudSession.layers_by_view) as LayersByView);
   }, [cloudFetched, cloudSession, PRODUCTS, initialTemplate, initialProduct]);
   const layers = layersByView[view];
   const setLayers = useCallback((next: Layer[] | ((prev: Layer[]) => Layer[])) => {
@@ -149,6 +180,9 @@ export function CustomizerScreen({ initialProduct, initialTemplate, addToCart, s
   }, [view]);
 
   const [selectedId, setSelectedId] = useState<string | null>(seedLayers[0]?.id ?? null);
+  // Right-panel collapse state. Templates defaults to collapsed since it's
+  // the bulky section the customer rarely needs after the first pick.
+  const [panelOpen, setPanelOpen] = useState({ product: true, templates: false });
   const [printArea] = useState({ x: 0, y: 0, w: 36, h: 36 });
   const [showGuides, setShowGuides] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
@@ -167,7 +201,7 @@ export function CustomizerScreen({ initialProduct, initialTemplate, addToCart, s
     const id = "l" + Date.now();
     let layer: Layer;
     if (type === "text") {
-      layer = { id, type: "text", name: "NEW TEXT", text: "NEW TEXT", font: "anton", size: 48, color: "#1F1B16", x: 0, y: 0, rot: 0, scale: 1, visible: true, locked: false };
+      layer = { id, type: "text", name: "NEW TEXT", text: "NEW TEXT", font: "anton", size: F(48), color: "#1F1B16", x: 0, y: 0, rot: 0, scale: 1, visible: true, locked: false };
     } else if (type === "shape") {
       layer = { id, type: "shape", name: "Star", shape: "star", color: "#A53B2E", x: 0, y: 0, scale: 1, visible: true, locked: false };
     } else {
@@ -176,9 +210,14 @@ export function CustomizerScreen({ initialProduct, initialTemplate, addToCart, s
     setLayers(prev => [...prev, layer]);
     setSelectedId(id);
   }
-  function loadTemplate(tplArt: TemplateArtKind) {
-    const layers = makeTemplateLayers(tplArt);
-    if (layers) setLayers(layers);
+  function loadTemplate(tpl: Template) {
+    // Prefer the layer data shipped with the template; fall back to the
+    // hardcoded scaffold while the DB column is still rolling out.
+    const next = (tpl.layers && tpl.layers.length > 0)
+      ? normalizeLayers(tpl.layers)
+      : (makeTemplateLayers(tpl.art) ?? []);
+    if (tpl.target_view && tpl.target_view !== view) setView(tpl.target_view as ViewKey);
+    setLayers(next);
     setSelectedId(null);
   }
 
@@ -206,7 +245,7 @@ export function CustomizerScreen({ initialProduct, initialTemplate, addToCart, s
       const p = PRODUCTS.find(x => x.id === state.p);
       if (p) { setProduct(p); setGarmentColor(state.c || p.colors[0]); }
       if (state.v) setView(state.v);
-      if (state.l) setLayersByView(state.l);
+      if (state.l) setLayersByView(normalizeLayersByView(state.l) as LayersByView);
     } catch { /* ignore */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -312,7 +351,7 @@ export function CustomizerScreen({ initialProduct, initialTemplate, addToCart, s
                 {["EST. 2024","NO. 7","LIMITED EDITION","MADE BY HAND","HOMETOWN HERO","SHIP IT"].map(t => (
                   <button key={t} className="chip" onClick={() => {
                     const id = "l" + Date.now();
-                    setLayers([...layers, { id, type: "text", name: t, text: t, font: "mono", size: 14, color: "#1F1B16", x: 0, y: 80, rot: 0, scale: 1, visible: true, locked: false }]);
+                    setLayers([...layers, { id, type: "text", name: t, text: t, font: "mono", size: F(14), color: "#1F1B16", x: 0, y: F(80), rot: 0, scale: 1, visible: true, locked: false }]);
                     setSelectedId(id);
                   }}>{t}</button>
                 ))}
@@ -340,7 +379,7 @@ export function CustomizerScreen({ initialProduct, initialTemplate, addToCart, s
                 {LIB_STAMPS.map(s => (
                   <div key={s.id} className="lib-cell" onClick={() => {
                     const id = "l" + Date.now();
-                    setLayers([...layers, { id, type: "text", name: s.label, text: s.label, font: s.kind === "round" ? "mono" : "anton", size: s.kind === "glyph" ? 64 : 14, color: "#A53B2E", x: 0, y: 50, rot: -4, scale: 1, visible: true, locked: false, stamp: s.kind }]);
+                    setLayers([...layers, { id, type: "text", name: s.label, text: s.label, font: s.kind === "round" ? "mono" : "anton", size: F(s.kind === "glyph" ? 64 : 14), color: "#A53B2E", x: 0, y: F(50), rot: -4, scale: 1, visible: true, locked: false, stamp: s.kind }]);
                     setSelectedId(id);
                   }}>{s.label}</div>
                 ))}
@@ -395,32 +434,19 @@ export function CustomizerScreen({ initialProduct, initialTemplate, addToCart, s
         </div>
 
         <div className="studio__canvas-inner">
+          {/* Garment silhouette stays behind the canvas. */}
           <Garment kind={product.garment} color={garmentColor}/>
 
-          {showGuides && (
-            <div className="print-area print-area--selected" style={{ width: `${printArea.w}%`, top: product.garment === "cap" ? "30%" : product.garment === "mug" ? "44%" : "40%" }}>
-              <span style={{ position: "absolute", top: -22, left: 0, fontFamily: "var(--f-mono)", fontSize: 10, color: "var(--brand)", letterSpacing: "0.1em" }}>PRINT AREA · 12×16&quot;</span>
-              <span className="pa-handle tl"/><span className="pa-handle tr"/><span className="pa-handle bl"/><span className="pa-handle br"/>
-            </div>
-          )}
-
-          <div style={{
-            position: "absolute",
-            top: product.garment === "cap" ? "30%" : product.garment === "mug" ? "44%" : "40%",
-            left: "50%",
-            transform: "translateX(-50%)",
-            width: `${printArea.w}%`,
-            aspectRatio: "1/1",
-            pointerEvents: "none",
-            zIndex: 2,
-          }}>
-            {layers.filter(l => l.visible).map(l => (
-              <LayerRender key={l.id} layer={l}
-                selected={selectedId === l.id}
-                onSelect={() => setSelectedId(l.id)}
-                onChange={(patch) => updateLayer(l.id, patch)}/>
-            ))}
-          </div>
+          {/* Konva canvas overlays the print area + all layers. */}
+          <CustomizerCanvas
+            garment={product.garment}
+            view={view}
+            layers={layers}
+            selectedId={selectedId}
+            onSelect={(id) => setSelectedId(id)}
+            onChange={(id, patch) => updateLayer(id, patch)}
+            showGuides={showGuides}
+          />
         </div>
 
         <div className="studio__bottom-bar">
@@ -471,11 +497,15 @@ export function CustomizerScreen({ initialProduct, initialTemplate, addToCart, s
       </main>
 
       <aside className="studio__panel studio__panel--right">
-        <div className="studio__panel-head">
+        <button
+          className="studio__panel-head"
+          onClick={() => setPanelOpen(s => ({ ...s, product: !s.product }))}
+          style={{ width: "100%", textAlign: "left", background: "transparent", border: 0, cursor: "pointer", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <span>{selected ? "EDIT — " + selected.name : "PRODUCT"}</span>
-          <button className="iconbtn" style={{ width: 24, height: 24, borderRadius: 4 }}><Icon.eye width="12" height="12"/></button>
-        </div>
+          <span style={{ fontFamily: "var(--f-mono)", fontSize: 12 }}>{panelOpen.product ? "▾" : "▸"}</span>
+        </button>
 
+        {panelOpen.product && (<>
         <div style={{ padding: 14, borderBottom: "var(--bw) solid var(--ink)" }}>
           <div className="prop__label" style={{ marginBottom: 6 }}>PRODUCT</div>
           <select className="input" value={product.id} onChange={(e) => {
@@ -484,7 +514,7 @@ export function CustomizerScreen({ initialProduct, initialTemplate, addToCart, s
           }}>
             {CATEGORIES.map(c => (
               <optgroup key={c.id} label={c.name.toUpperCase()}>
-                {PRODUCTS.filter(p => p.cat === c.id).map(p => (
+                {PRODUCTS.filter(p => p.categories.includes(c.id)).map(p => (
                   <option key={p.id} value={p.id}>{p.name} — ${p.price}</option>
                 ))}
               </optgroup>
@@ -517,9 +547,9 @@ export function CustomizerScreen({ initialProduct, initialTemplate, addToCart, s
                   </div>
                 </div>
                 <div className="prop">
-                  <div className="prop__label">SIZE — {selected.size}px</div>
-                  <input type="range" min="8" max="120" value={selected.size} className="slider"
-                         onChange={(e) => updateLayer(selected.id, { size: +e.target.value } as Partial<Layer>)}/>
+                  <div className="prop__label">SIZE — {Math.round(selected.size * REF)}px</div>
+                  <input type="range" min="8" max="120" value={Math.round(selected.size * REF)} className="slider"
+                         onChange={(e) => updateLayer(selected.id, { size: +e.target.value / REF } as Partial<Layer>)}/>
                 </div>
                 <div className="prop">
                   <div className="prop__label">COLOR</div>
@@ -623,30 +653,76 @@ export function CustomizerScreen({ initialProduct, initialTemplate, addToCart, s
             <p>Select a layer to edit its properties.</p>
           </div>
         )}
+        </>)}
 
-        <div className="studio__panel-head"><span>QUICK TEMPLATES</span></div>
-        <div style={{ padding: 10, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
-          {TEMPLATES.slice(0, 4).map(t => (
-            <button key={t.id} className="tpl" style={{ aspectRatio: "1/1", padding: 6 }} onClick={() => loadTemplate(t.art)}>
-              <TemplateArt kind={t.art} color={t.color} size={0.4}/>
-              <div className="tpl__label" style={{ padding: "3px 6px" }}>
-                <span className="tpl__label-name" style={{ fontSize: 11 }}>{t.name}</span>
-              </div>
-            </button>
-          ))}
-        </div>
-
-        <div style={{ padding: 12, borderTop: "var(--bw) solid var(--ink)", background: "var(--paper-2)" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
-            <span className="mono">SUBTOTAL</span>
-            <span className="display" style={{ fontSize: 22 }}>${product.price}</span>
+        <button
+          className="studio__panel-head"
+          onClick={() => setPanelOpen(s => ({ ...s, templates: !s.templates }))}
+          style={{ width: "100%", textAlign: "left", background: "transparent", border: 0, cursor: "pointer", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <span>QUICK TEMPLATES</span>
+          <span style={{ fontFamily: "var(--f-mono)", fontSize: 12 }}>{panelOpen.templates ? "▾" : "▸"}</span>
+        </button>
+        {panelOpen.templates && (
+          <div style={{ padding: 10, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+            {TEMPLATES.slice(0, 4).map(t => (
+              <button key={t.id} className="tpl" style={{ aspectRatio: "1/1", padding: 6, position: "relative" }} onClick={() => loadTemplate(t)}>
+                {t.layers && t.layers.length > 0
+                  ? <TemplatePreview layers={t.layers}/>
+                  : <TemplateArt kind={t.art} color={t.color} size={0.4}/>}
+                <div className="tpl__label" style={{ padding: "3px 6px" }}>
+                  <span className="tpl__label-name" style={{ fontSize: 11 }}>{t.name}</span>
+                </div>
+              </button>
+            ))}
           </div>
-          <button className="btn btn--primary full" style={{ justifyContent: "center" }}
-                  onClick={() => { addToCart({ product, color: garmentColor, size: product.sizes[0], qty: 1, custom: true, design: layers }); setRoute("cart"); }}>
-            ADD TO CART →
-          </button>
-        </div>
+        )}
+
+        {(() => {
+          const garmentViews = allGarmentViews.filter(v => v.garment_id === product.garment);
+          const priceBreakdown = computeDesignPrice(layersByView, garmentViews, tiers);
+          const designDollars = priceBreakdown.total_cents / 100;
+          const total = product.price + designDollars;
+          return (
+            <div style={{ padding: 12, borderTop: "var(--bw) solid var(--ink)", background: "var(--paper-2)" }}>
+              <div style={{ display: "grid", gap: 4, fontSize: 12, marginBottom: 10 }}>
+                <Row label={`BLANK · ${product.name}`} value={`$${product.price}`}/>
+                {priceBreakdown.perView.map(p => (
+                  <Row
+                    key={p.view_key}
+                    label={`${p.label.toUpperCase()} · ${p.bbox_cm.w.toFixed(1)}×${p.bbox_cm.h.toFixed(1)} cm → ${p.tier?.label ?? "OVER A3"}`}
+                    value={p.tier ? `$${(p.price_cents / 100).toFixed(2)}` : "—"}
+                    muted={!p.tier}
+                  />
+                ))}
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8, paddingTop: 6, borderTop: "var(--bw) dashed var(--ink)" }}>
+                <span className="mono">TOTAL</span>
+                <span className="display" style={{ fontSize: 22 }}>${total.toFixed(2)}</span>
+              </div>
+              <button className="btn btn--primary full" style={{ justifyContent: "center" }}
+                      onClick={() => {
+                        addToCart({
+                          product, color: garmentColor, size: product.sizes[0], qty: 1,
+                          custom: true, design: layers,
+                          design_price_cents: priceBreakdown.total_cents,
+                        });
+                        setRoute("cart");
+                      }}>
+                ADD TO CART →
+              </button>
+            </div>
+          );
+        })()}
       </aside>
+    </div>
+  );
+}
+
+function Row({ label, value, muted = false }: { label: string; value: string; muted?: boolean }) {
+  return (
+    <div style={{ display: "flex", justifyContent: "space-between", color: muted ? "var(--muted)" : undefined }}>
+      <span className="mono" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{label}</span>
+      <span className="mono">{value}</span>
     </div>
   );
 }

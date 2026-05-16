@@ -1,9 +1,12 @@
+"use client";
 import React from "react";
 import type { GarmentKind } from "@/lib/data";
+import { useGarmentViews } from "@/lib/queries";
 
 type Props = {
   kind?: GarmentKind;
   color?: string;
+  view?: string;
   print?: React.ReactNode;
   printScale?: number;
   printOffset?: { x: number; y: number };
@@ -12,10 +15,17 @@ type Props = {
 export function Garment({
   kind = "tee",
   color = "#F2EBDC",
+  view = "front",
   print = null,
   printScale = 1,
   printOffset = { x: 0, y: 0 },
 }: Props) {
+  // Single geometry source — same data the customizer canvas reads.
+  const { data: views = [] } = useGarmentViews();
+  const v = views.find(x => x.garment_id === kind && x.view_key === view)
+        ?? views.find(x => x.garment_id === kind);
+  const topPct   = v?.print_top_pct   ?? 26;
+  const widthPct = v?.print_width_pct ?? 36;
   const stroke = "#1F1B16";
 
   const shapes: Record<GarmentKind, React.ReactNode> = {
@@ -91,10 +101,10 @@ export function Garment({
       {print && (
         <div style={{
           position: "absolute",
-          top: "44%",
+          top: `${topPct}%`,
           left: "50%",
-          transform: `translate(calc(-50% + ${printOffset.x}px), calc(-50% + ${printOffset.y}px)) scale(${printScale})`,
-          width: kind === "cap" ? "26%" : kind === "mug" ? "36%" : "34%",
+          transform: `translate(calc(-50% + ${printOffset.x}px), ${printOffset.y}px) scale(${printScale})`,
+          width: `${widthPct}%`,
           aspectRatio: "1/1",
           display: "flex",
           alignItems: "center",

@@ -1,9 +1,13 @@
 "use client";
 import React from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { Icon } from "./Icon";
 import { Garment } from "./Garment";
 import { TemplateArt } from "./TemplateArt";
-import type { Product, Template, Route } from "@/lib/types";
+import { TemplatePreview } from "./TemplatePreview";
+import { useCart } from "@/lib/store";
+import type { Product, Template } from "@/lib/types";
 
 export function BrandMark({ size = 36, name = "PRESSROOM", suffix = "CO." }: { size?: number; name?: string; suffix?: string }) {
   return (
@@ -31,34 +35,35 @@ export function TopBanner() {
   );
 }
 
-export function Header({ route, setRoute, cartCount, brandName, brandSuffix }: {
-  route: Route; setRoute: (r: Route) => void; cartCount: number; brandName: string; brandSuffix: string;
-}) {
-  const links: [Route, string][] = [
-    ["home", "Shop"],
-    ["catalog", "All Products"],
-    ["customizer", "Design Studio"],
-    ["templates", "Templates"],
+export function Header({ brandName, brandSuffix }: { brandName: string; brandSuffix: string }) {
+  const pathname = usePathname();
+  const { cart } = useCart();
+  const cartCount = cart.reduce((s, i) => s + i.qty, 0);
+  const links: [string, string][] = [
+    ["/", "Shop"],
+    ["/catalog", "All Products"],
+    ["/customizer", "Design Studio"],
+    ["/templates", "Templates"],
   ];
   return (
     <header className="header">
       <div className="container">
         <div className="header__inner">
           <nav className="header__nav">
-            {links.map(([id, label]) => (
-              <a key={id} className={route === id ? "active" : ""} onClick={() => setRoute(id)}>{label}</a>
+            {links.map(([href, label]) => (
+              <Link key={href} href={href} className={pathname === href ? "active" : ""}>{label}</Link>
             ))}
           </nav>
-          <div onClick={() => setRoute("home")}>
+          <Link href="/" style={{ textDecoration: "none", color: "inherit" }}>
             <BrandMark name={brandName} suffix={brandSuffix}/>
-          </div>
+          </Link>
           <div className="header__actions">
             <button className="iconbtn" title="Search"><Icon.search width="18" height="18"/></button>
             <button className="iconbtn" title="Account"><Icon.user width="18" height="18"/></button>
-            <button className="iconbtn" title="Cart" onClick={() => setRoute("cart")}>
+            <Link href="/cart" className="iconbtn" title="Cart" style={{ textDecoration: "none", color: "inherit" }}>
               <Icon.cart width="18" height="18"/>
               {cartCount > 0 && <span className="iconbtn__badge">{cartCount}</span>}
-            </button>
+            </Link>
           </div>
         </div>
       </div>
@@ -139,11 +144,22 @@ export function ProductCard({ product, onClick, onCustomize }: {
 }
 
 export function TemplateCard({ template, onClick }: { template: Template; onClick?: () => void }) {
+  // Templates are universal — preview on a neutral tee silhouette. If the
+  // template has real layer data, render it (faithful preview); otherwise
+  // fall back to the legacy TemplateArt stylization.
+  const hasLayers = template.layers && template.layers.length > 0;
   return (
     <div className="tpl" onClick={onClick}>
       <div style={{ position: "absolute", inset: 0, padding: 18, display: "flex", alignItems: "center", justifyContent: "center" }}>
-        <Garment kind={template.garment} color={template.garment === "poster" || template.garment === "sticker" ? "#F2EBDC" : "#E8DEC6"}
-                 print={<TemplateArt kind={template.art} color={template.color} size={0.6}/>}/>
+        <Garment
+          kind="tee"
+          color="#E8DEC6"
+          print={
+            hasLayers
+              ? <TemplatePreview layers={template.layers}/>
+              : <TemplateArt kind={template.art} color={template.color} size={0.6}/>
+          }
+        />
       </div>
       <div className="tpl__label">
         <span className="tpl__label-name">{template.name}</span>

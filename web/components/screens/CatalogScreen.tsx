@@ -1,23 +1,24 @@
 "use client";
 import React, { useState } from "react";
+import { useRouter } from "next/navigation";
 import { ProductCard } from "../Chrome";
 import { useProducts, useCategories } from "@/lib/queries";
+import { useTweaks } from "@/lib/store";
 import type { Product } from "@/lib/types";
 
-type Props = {
-  openProduct: (p: Product) => void;
-  openCustomizer: (p?: Product) => void;
-  layout: string;
-};
-
-export function CatalogScreen({ openProduct, openCustomizer, layout }: Props) {
+export function CatalogScreen() {
+  const router = useRouter();
+  const { tweaks } = useTweaks();
+  const layout = tweaks.layout;
+  const openProduct = (p: Product) => router.push(`/products/${p.id}`);
+  const openCustomizer = (p?: Product) => router.push(p ? `/customizer?product=${p.id}` : "/customizer");
   const { data: PRODUCTS = [] } = useProducts();
   const { data: CATEGORIES = [] } = useCategories();
   const [cat, setCat] = useState("all");
   const [sort, setSort] = useState("featured");
   const [printType, setPrintType] = useState("all");
 
-  let products = PRODUCTS.filter(p => cat === "all" || p.cat === cat);
+  let products = PRODUCTS.filter(p => cat === "all" || p.categories.includes(cat));
   if (sort === "price-low") products = [...products].sort((a,b) => a.price - b.price);
   if (sort === "price-high") products = [...products].sort((a,b) => b.price - a.price);
 

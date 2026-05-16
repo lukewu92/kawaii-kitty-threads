@@ -1,26 +1,29 @@
 "use client";
 import React from "react";
+import { useRouter } from "next/navigation";
 import { Icon } from "../Icon";
 import { Garment } from "../Garment";
 import { TemplateArt } from "../TemplateArt";
+import { TemplatePreview } from "../TemplatePreview";
 import { ProductCard, TemplateCard } from "../Chrome";
 import { useCategories, useProducts, useTemplates, useReviews } from "@/lib/queries";
-import type { Route, Product, Template } from "@/lib/types";
+import type { Product, Template } from "@/lib/types";
 
-type Props = {
-  setRoute: (r: Route) => void;
-  openProduct: (p: Product) => void;
-  openTemplate: (t: Template) => void;
-  openCustomizer: (p?: Product) => void;
-};
-
-export function HomeScreen({ setRoute, openProduct, openTemplate, openCustomizer }: Props) {
+export function HomeScreen() {
+  const router = useRouter();
+  const openProduct = (p: Product) => router.push(`/products/${p.id}`);
+  const openTemplate = (t: Template) => router.push(`/customizer?template=${t.id}`);
+  const openCustomizer = (p?: Product) => router.push(p ? `/customizer?product=${p.id}` : "/customizer");
+  const setRoute = (r: string) => router.push(r === "home" ? "/" : `/${r}`);
   const { data: PRODUCTS = [] } = useProducts();
   const { data: TEMPLATES = [] } = useTemplates();
   const { data: CATEGORIES = [] } = useCategories();
   const { data: REVIEWS = [] } = useReviews();
   const featuredProducts = PRODUCTS.slice(0, 4);
   const featuredTpls = TEMPLATES.slice(0, 4);
+  // Hero showcases the first template; falls back to legacy art if layers
+  // haven't loaded yet.
+  const heroTemplate = TEMPLATES.find(t => t.id === "t01") ?? TEMPLATES[0];
 
   return (
     <>
@@ -54,7 +57,11 @@ export function HomeScreen({ setRoute, openProduct, openTemplate, openCustomizer
             </div>
             <div className="hero__shirt">
               <span className="tape" style={{ top: 14, left: 14 }}>NO. 014 / SS24</span>
-              <Garment kind="tee" color="#E8DEC6" print={<TemplateArt kind="delivery" color="#A53B2E" size={0.7}/>}/>
+              <Garment kind="tee" color="#E8DEC6" print={
+                heroTemplate?.layers && heroTemplate.layers.length > 0
+                  ? <TemplatePreview layers={heroTemplate.layers}/>
+                  : <TemplateArt kind="delivery" color="#A53B2E" size={0.7}/>
+              }/>
               <span className="burst" style={{ position: "absolute", right: 18, bottom: 18, fontSize: 14, padding: "10px 16px" }}>
                 FROM $38
               </span>
