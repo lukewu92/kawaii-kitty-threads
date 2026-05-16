@@ -1,0 +1,854 @@
+/* global React, PR_DATA, Icon, Garment, TemplateArt */
+const { useState: useStateC, useRef: useRefC } = React;
+
+// Library of stamp/clip art the user can drag in
+const LIB_STAMPS = [
+  { id: "s1", label: "★",        kind: "glyph" },
+  { id: "s2", label: "✦",        kind: "glyph" },
+  { id: "s3", label: "✺",        kind: "glyph" },
+  { id: "s4", label: "♥",        kind: "glyph" },
+  { id: "s5", label: "NO. 07",   kind: "stamp" },
+  { id: "s6", label: "EST 24",   kind: "stamp" },
+  { id: "s7", label: "APPROVED", kind: "round" },
+  { id: "s8", label: "LIMITED",  kind: "round" },
+];
+
+const FONT_PRESETS = [
+  { id: "anton",    name: "ANTON",     family: "var(--f-display)",                          sample: "AbcDef" },
+  { id: "archivo",  name: "ARCHIVO",   family: "Archivo, Helvetica, sans-serif",            sample: "AbcDef" },
+  { id: "mono",     name: "JET MONO",  family: "var(--f-mono)",                             sample: "AbcDef" },
+  { id: "serif",    name: "SERIF",     family: "'DM Serif Display', Georgia, serif",        sample: "AbcDef" },
+  { id: "script",   name: "SCRIPT",    family: "'Caveat', cursive",                         sample: "AbcDef" },
+  { id: "bungee",   name: "BUNGEE",    family: "'Bungee', Impact, sans-serif",              sample: "AbcDef" },
+];
+
+const STARTER_LAYERS = [
+  { id: "l1", type: "text",  name: "LOCAL DELIVERY", text: "LOCAL DELIVERY", font: "anton",  size: 64, color: "#A53B2E", x: 0,   y: -40, rot: 0, scale: 1, visible: true, locked: false },
+  { id: "l2", type: "text",  name: "EST 2024 / NO 7", text: "EST. 2024 / NO. 7", font: "mono", size: 12, color: "#1F1B16", x: 0, y: 40, rot: 0, scale: 1, visible: true, locked: false },
+  { id: "l3", type: "shape", name: "Frame line", shape: "line", color: "#1F1B16", x: 0, y: 10, scale: 1, visible: true, locked: false },
+];
+
+// ---- Template scaffolds: artwork id → layers array ----
+function makeTemplateLayers(art) {
+  const t = (n) => "lt" + n + "_" + Date.now();
+  switch (art) {
+    case "delivery":
+      return [
+        { id: t(1), type: "text", name: "LOCAL", text: "LOCAL", font: "anton", size: 52, color: "#A53B2E", x: 0, y: -50, rot: -3, scale: 1, visible: true, locked: false },
+        { id: t(2), type: "text", name: "DELIVERY", text: "DELIVERY", font: "anton", size: 72, color: "#A53B2E", x: 0, y: 10, rot: -3, scale: 1, visible: true, locked: false },
+        { id: t(3), type: "text", name: "EST 2024", text: "EST. 2024 / NO. 7", font: "mono", size: 11, color: "#1F1B16", x: 0, y: 64, rot: 0, scale: 1, visible: true, locked: false },
+      ];
+    case "garage":
+      return [
+        { id: t(1), type: "text", name: "GARAGE", text: "GARAGE", font: "bungee", size: 42, color: "#1F1B16", x: 0, y: -30, rot: 2, scale: 1, visible: true, locked: false },
+        { id: t(2), type: "text", name: "SALE", text: "SALE", font: "bungee", size: 64, color: "#A53B2E", x: 0, y: 30, rot: 2, scale: 1, visible: true, locked: false },
+      ];
+    case "sunset":
+      return [
+        { id: t(1), type: "shape", name: "Sun", shape: "circle", color: "#FF7A2E", x: 0, y: -20, scale: 1.8, visible: true, locked: false },
+        { id: t(2), type: "text", name: "SUNSET LOOP", text: "SUNSET LOOP", font: "anton", size: 32, color: "#1F1B16", x: 0, y: 40, rot: 0, scale: 1, visible: true, locked: false },
+      ];
+    case "cat":
+      return [
+        { id: t(1), type: "image", name: "Cat", src: "assets/brand-logo.png", x: 0, y: -28, scale: 0.9, rot: 0, visible: true, locked: false },
+        { id: t(2), type: "text",  name: "CAT CLUB", text: "CAT CLUB", font: "anton", size: 32, color: "#1F1B16", x: 0, y: 60, rot: 0, scale: 1, visible: true, locked: false },
+      ];
+    case "numeric":
+      return [
+        { id: t(1), type: "text", name: "WORKSHOP", text: "WORKSHOP", font: "mono", size: 13, color: "#1F1B16", x: 0, y: -60, rot: 0, scale: 1, visible: true, locked: false },
+        { id: t(2), type: "text", name: "07", text: "07", font: "anton", size: 110, color: "#A53B2E", x: 0, y: 4, rot: 0, scale: 1, visible: true, locked: false },
+        { id: t(3), type: "text", name: "EST 2024", text: "/ EST 2024", font: "mono", size: 12, color: "#1F1B16", x: 0, y: 64, rot: 0, scale: 1, visible: true, locked: false },
+      ];
+    case "gift":
+      return [
+        { id: t(1), type: "text", name: "WORLD'S", text: "WORLD'S", font: "mono", size: 14, color: "#1F1B16", x: 0, y: -50, rot: 0, scale: 1, visible: true, locked: false },
+        { id: t(2), type: "text", name: "BEST MOM", text: "BEST MOM", font: "anton", size: 40, color: "#1F1B16", x: 0, y: -10, rot: 0, scale: 1, visible: true, locked: false },
+        { id: t(3), type: "shape", name: "Star", shape: "star", color: "#A53B2E", x: 0, y: 50, scale: 1.4, visible: true, locked: false },
+      ];
+    case "diner":
+      return [
+        { id: t(1), type: "text", name: "— OPEN —", text: "— OPEN —", font: "mono", size: 14, color: "#1F1B16", x: 0, y: -50, rot: 0, scale: 1, visible: true, locked: false },
+        { id: t(2), type: "text", name: "LATE", text: "LATE", font: "anton", size: 78, color: "#A53B2E", x: 0, y: 4, rot: 0, scale: 1, visible: true, locked: false },
+        { id: t(3), type: "text", name: "24 HRS / DINER", text: "24 HRS / DINER", font: "mono", size: 12, color: "#1F1B16", x: 0, y: 60, rot: 0, scale: 1, visible: true, locked: false },
+      ];
+    case "stamp":
+      return [
+        { id: t(1), type: "text", name: "NO. 7", text: "NO. 7", font: "anton", size: 24, color: "#1F1B16", x: -40, y: -30, rot: -6, scale: 1, visible: true, locked: false },
+        { id: t(2), type: "text", name: "★", text: "★", font: "anton", size: 36, color: "#A53B2E", x: 40, y: -30, rot: 4, scale: 1, visible: true, locked: false },
+        { id: t(3), type: "text", name: "APPROVED", text: "APPROVED", font: "mono", size: 14, color: "#A53B2E", x: 0, y: 40, rot: -3, scale: 1, visible: true, locked: false },
+      ];
+    default:
+      return null;
+  }
+}
+
+function CustomizerScreen({ initialProduct, initialTemplate, addToCart, setRoute }) {
+  const { PRODUCTS, TEMPLATES, CATEGORIES } = window.PR_DATA;
+  // If a template was passed, pick a product whose garment matches; otherwise use initialProduct or first.
+  const seedProduct = React.useMemo(() => {
+    if (initialTemplate) {
+      const match = PRODUCTS.find(p => p.garment === initialTemplate.garment);
+      if (match) return match;
+    }
+    return initialProduct || PRODUCTS[0];
+  }, []);
+  const [product, setProduct] = useStateC(seedProduct);
+  const [garmentColor, setGarmentColor] = useStateC(seedProduct.colors[0]);
+  const [view, setView] = useStateC("front");
+  const [activePanel, setActivePanel] = useStateC("layers");
+  // If a template was provided, seed those layers; otherwise the starter set.
+  const seedLayers = React.useMemo(() => {
+    if (!initialTemplate) return STARTER_LAYERS;
+    return makeTemplateLayers(initialTemplate.art) || STARTER_LAYERS;
+  }, []);
+  // Layers are stored per-view so Front/Back/Sleeve each have their own design.
+  const [layersByView, setLayersByView] = useStateC({
+    front: seedLayers,
+    back:  [],
+    sleeve: [],
+  });
+  const layers = layersByView[view];
+  const setLayers = React.useCallback((next) => {
+    setLayersByView(prev => ({
+      ...prev,
+      [view]: typeof next === "function" ? next(prev[view]) : next,
+    }));
+  }, [view]);
+  const [selectedId, setSelectedId] = useStateC(seedLayers[0]?.id);
+  const [printArea, setPrintArea] = useStateC({ x: 0, y: 0, w: 36, h: 36 });
+  const [showGuides, setShowGuides] = useStateC(true);
+  const [toast, setToast] = useStateC(null);
+  const [show3D, setShow3D] = useStateC(false);
+
+  const selected = layers.find(l => l.id === selectedId);
+
+  function updateLayer(id, patch) {
+    setLayers(prev => prev.map(l => l.id === id ? { ...l, ...patch } : l));
+  }
+  function deleteLayer(id) {
+    setLayers(prev => prev.filter(l => l.id !== id));
+    if (selectedId === id) setSelectedId(null);
+  }
+  function addLayer(type) {
+    const id = "l" + (Date.now());
+    let layer;
+    if (type === "text") {
+      layer = { id, type: "text", name: "NEW TEXT", text: "NEW TEXT", font: "anton", size: 48, color: "#1F1B16", x: 0, y: 0, rot: 0, scale: 1, visible: true, locked: false };
+    } else if (type === "shape") {
+      layer = { id, type: "shape", name: "Star", shape: "star", color: "#A53B2E", x: 0, y: 0, scale: 1, visible: true, locked: false };
+    } else {
+      layer = { id, type: "image", name: "Cat logo", src: "assets/brand-logo.png", x: 0, y: 0, scale: 1, rot: 0, visible: true, locked: false };
+    }
+    setLayers(prev => [...prev, layer]);
+    setSelectedId(id);
+  }
+  function loadTemplate(tplId) {
+    const layers = makeTemplateLayers(tplId);
+    if (layers) setLayers(layers);
+    setSelectedId(null);
+  }
+
+  // ---- Share link ----
+  function shareDesign() {
+    try {
+      const state = { p: product.id, c: garmentColor, v: view, l: layersByView };
+      const enc = btoa(unescape(encodeURIComponent(JSON.stringify(state))));
+      const url = window.location.origin + window.location.pathname + "#design=" + enc;
+      navigator.clipboard.writeText(url).then(() => {
+        setToast("LINK COPIED — paste it anywhere");
+        setTimeout(()=>setToast(null), 2400);
+      });
+    } catch (e) {
+      setToast("COULDN'T COPY LINK");
+      setTimeout(()=>setToast(null), 2400);
+    }
+  }
+
+  // ---- Restore design from URL on first load ----
+  React.useEffect(() => {
+    const hash = window.location.hash;
+    const m = hash.match(/design=([^&]+)/);
+    if (!m) return;
+    try {
+      const state = JSON.parse(decodeURIComponent(escape(atob(m[1]))));
+      const p = PRODUCTS.find(x => x.id === state.p);
+      if (p) { setProduct(p); setGarmentColor(state.c || p.colors[0]); }
+      if (state.v) setView(state.v);
+      if (state.l) setLayersByView(state.l);
+    } catch (e) { /* ignore bad hash */ }
+  }, []);
+
+  return (
+    <div className="studio">
+      {/* LEFT PANEL */}
+      <aside className="studio__panel">
+        <div className="studio__tabs">
+          {[
+            ["layers",   "LAYERS",    "layers"],
+            ["text",     "TEXT",      "text"],
+            ["images",   "IMAGES",    "image"],
+            ["shapes",   "SHAPES",    "shape"],
+          ].map(([id, label, ic])=>(
+            <button key={id} className="studio__tab" aria-pressed={activePanel === id} onClick={()=>setActivePanel(id)}>
+              {Icon[ic] && Icon[ic]({})}
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div style={{ flex: 1, overflowY: "auto" }}>
+          {activePanel === "layers" && (
+            <>
+              <div className="studio__panel-head">
+                <span>LAYERS · {layers.length}</span>
+                <button className="iconbtn" style={{ width: 24, height: 24, borderRadius: 4 }} onClick={()=>addLayer("text")}>
+                  <Icon.plus width="12" height="12"/>
+                </button>
+              </div>
+              {[...layers].reverse().map(l => (
+                <div key={l.id} className="layer" aria-pressed={selectedId === l.id} onClick={()=>setSelectedId(l.id)}>
+                  <div className="layer__icon">
+                    {l.type === "text" && <Icon.text width="14" height="14"/>}
+                    {l.type === "image" && <Icon.image width="14" height="14"/>}
+                    {l.type === "shape" && <Icon.shape width="14" height="14"/>}
+                  </div>
+                  <div className="layer__name">{l.name}</div>
+                  <div className="layer__actions">
+                    <button onClick={(e)=>{ e.stopPropagation(); updateLayer(l.id, { visible: !l.visible }); }}><Icon.eye width="14" height="14"/></button>
+                    <button onClick={(e)=>{ e.stopPropagation(); updateLayer(l.id, { locked: !l.locked }); }}><Icon.lock width="14" height="14"/></button>
+                    <button onClick={(e)=>{ e.stopPropagation(); deleteLayer(l.id); }}><Icon.trash width="14" height="14"/></button>
+                  </div>
+                </div>
+              ))}
+              <div style={{ padding: 12, display: "grid", gap: 6 }}>
+                <button className="btn btn--sm" style={{ justifyContent: "center" }} onClick={()=>addLayer("text")}>+ TEXT</button>
+                <button className="btn btn--sm" style={{ justifyContent: "center" }} onClick={()=>addLayer("image")}>+ IMAGE</button>
+                <button className="btn btn--sm" style={{ justifyContent: "center" }} onClick={()=>addLayer("shape")}>+ SHAPE</button>
+              </div>
+            </>
+          )}
+
+          {activePanel === "text" && (
+            <>
+              <div className="studio__panel-head"><span>FONTS</span><span className="fg-muted">6 PRESETS</span></div>
+              <div className="font-grid">
+                {FONT_PRESETS.map(f => (
+                  <div key={f.id}
+                       className="font-cell"
+                       style={{ fontFamily: f.family }}
+                       aria-pressed={selected?.font === f.id}
+                       onClick={()=> selected?.type === "text" ? updateLayer(selected.id, { font: f.id }) : addLayer("text")}>
+                    {f.sample}
+                    <small>{f.name}</small>
+                  </div>
+                ))}
+              </div>
+              <div style={{ padding: 12, borderTop: "var(--bw) solid var(--line-soft)" }}>
+                <button className="btn btn--primary btn--sm full" style={{ justifyContent: "center" }} onClick={()=>addLayer("text")}>
+                  + ADD TEXT LAYER
+                </button>
+              </div>
+              <div className="studio__panel-head"><span>QUICK PHRASES</span></div>
+              <div style={{ padding: "8px 12px", display: "grid", gap: 6 }}>
+                {["EST. 2024","NO. 7","LIMITED EDITION","MADE BY HAND","HOMETOWN HERO","SHIP IT"].map(t=>(
+                  <button key={t} className="chip" onClick={()=>{
+                    const id = "l" + Date.now();
+                    setLayers([...layers, { id, type: "text", name: t, text: t, font: "mono", size: 14, color: "#1F1B16", x: 0, y: 80, rot: 0, scale: 1, visible: true, locked: false }]);
+                    setSelectedId(id);
+                  }}>{t}</button>
+                ))}
+              </div>
+            </>
+          )}
+
+          {activePanel === "images" && (
+            <>
+              <div className="studio__panel-head"><span>YOUR LOGO</span></div>
+              <div style={{ padding: 12 }}>
+                <div style={{ aspectRatio: "1/1", border: "var(--bw) solid var(--ink)", borderRadius: 4, background: "var(--paper-2)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                  <img src="assets/brand-logo.png" style={{ width: "60%", height: "60%", objectFit: "contain" }} alt=""/>
+                </div>
+                <button className="btn btn--sm full" style={{ justifyContent: "center", marginTop: 8 }}
+                        onClick={()=>{
+                          const id = "l" + Date.now();
+                          setLayers([...layers, { id, type: "image", name: "Cat logo", src: "assets/brand-logo.png", x: 0, y: 0, scale: 0.7, rot: 0, visible: true, locked: false }]);
+                          setSelectedId(id);
+                        }}>+ DROP ON GARMENT</button>
+              </div>
+              <div className="studio__panel-head"><span>STAMP LIBRARY</span></div>
+              <div className="lib-grid">
+                {LIB_STAMPS.map(s => (
+                  <div key={s.id} className="lib-cell" onClick={()=>{
+                    const id = "l" + Date.now();
+                    setLayers([...layers, { id, type: "text", name: s.label, text: s.label, font: s.kind === "round" ? "mono" : "anton", size: s.kind === "glyph" ? 64 : 14, color: "#A53B2E", x: 0, y: 50, rot: -4, scale: 1, visible: true, locked: false, stamp: s.kind }]);
+                    setSelectedId(id);
+                  }}>{s.label}</div>
+                ))}
+                <div className="lib-cell lib-cell--upload">
+                  <Icon.plus width="16" height="16"/><br/>UPLOAD
+                </div>
+              </div>
+            </>
+          )}
+
+          {activePanel === "shapes" && (
+            <>
+              <div className="studio__panel-head"><span>SHAPES & LINES</span></div>
+              <div className="lib-grid">
+                {[
+                  ["star","★"],
+                  ["circle","●"],
+                  ["square","■"],
+                  ["line","━"],
+                  ["dot","···"],
+                  ["heart","♥"],
+                ].map(([s, glyph])=>(
+                  <div key={s} className="lib-cell" onClick={()=>{
+                    const id = "l" + Date.now();
+                    setLayers([...layers, { id, type: "shape", name: s, shape: s, color: "#A53B2E", x: 0, y: 0, scale: 1, visible: true, locked: false }]);
+                    setSelectedId(id);
+                  }}>{glyph}</div>
+                ))}
+              </div>
+              <div className="studio__panel-head"><span>BORDERS</span></div>
+              <div className="lib-grid">
+                {["▭","◯","╭─╮","◇","╳","═"].map(g=>(
+                  <div key={g} className="lib-cell">{g}</div>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      </aside>
+
+      {/* CANVAS */}
+      <main className="studio__canvas">
+        <div className="studio__toolbar">
+          <button className="iconbtn" style={{ width: 30, height: 30 }} title="Undo"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M9 13c4-5 12-3 11 4M3 9l6-6M3 9h6V3"/></svg></button>
+          <button className="iconbtn" style={{ width: 30, height: 30 }} title="Redo"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M15 13c-4-5-12-3-11 4M21 9l-6-6M21 9h-6V3"/></svg></button>
+          <span style={{ width: 1, background: "var(--ink)", margin: "0 2px" }}/>
+          <button className="iconbtn" style={{ width: 30, height: 30, background: showGuides ? "var(--ink)" : "var(--paper)", color: showGuides ? "var(--paper)" : "var(--ink)" }} onClick={()=>setShowGuides(!showGuides)} title="Guides">
+            <Icon.align width="14" height="14"/>
+          </button>
+          <button className="iconbtn" style={{ width: 30, height: 30 }} title="Center"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="9"/></svg></button>
+          <span style={{ width: 1, background: "var(--ink)", margin: "0 2px" }}/>
+          <span className="mono" style={{ padding: "0 10px", alignSelf: "center" }}>100%</span>
+        </div>
+
+        <div className="studio__canvas-inner">
+          {/* Garment */}
+          <Garment kind={product.garment} color={garmentColor}/>
+
+          {/* Print area overlay */}
+          {showGuides && (
+            <div className="print-area print-area--selected" style={{ width: `${printArea.w}%`, top: product.garment === "cap" ? "30%" : product.garment === "mug" ? "44%" : "40%" }}>
+              <span style={{ position: "absolute", top: -22, left: 0, fontFamily: "var(--f-mono)", fontSize: 10, color: "var(--brand)", letterSpacing: "0.1em" }}>PRINT AREA · 12×16"</span>
+              <span className="pa-handle tl"/><span className="pa-handle tr"/><span className="pa-handle bl"/><span className="pa-handle br"/>
+            </div>
+          )}
+
+          {/* Layers rendered onto print area */}
+          <div style={{
+            position: "absolute",
+            top: product.garment === "cap" ? "30%" : product.garment === "mug" ? "44%" : "40%",
+            left: "50%",
+            transform: "translateX(-50%)",
+            width: `${printArea.w}%`,
+            aspectRatio: "1/1",
+            pointerEvents: "none",
+            zIndex: 2,
+          }}>
+            {layers.filter(l => l.visible).map(l => (
+              <LayerRender key={l.id} layer={l}
+                selected={selectedId === l.id}
+                onSelect={()=>setSelectedId(l.id)}
+                onChange={(patch)=>updateLayer(l.id, patch)}/>
+            ))}
+          </div>
+        </div>
+
+        {/* Bottom bar */}
+        <div className="studio__bottom-bar">
+          <div className="studio__view-toggle">
+            {[["front","FRONT"],["back","BACK"],["sleeve","SLEEVE"]].map(([id, l])=>{
+              const count = layersByView[id]?.length || 0;
+              return (
+                <button key={id} aria-pressed={view === id} onClick={()=>{ setView(id); setSelectedId(null); }}>
+                  {l}{count > 0 && <span style={{ marginLeft: 6, opacity: 0.6 }}>{count}</span>}
+                </button>
+              );
+            })}
+          </div>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button className="btn btn--sm" style={{ background: "var(--paper)" }} onClick={()=>setShow3D(true)}>3D PREVIEW</button>
+            <button className="btn btn--sm" style={{ background: "var(--paper)" }} onClick={shareDesign}>SHARE LINK</button>
+          </div>
+        </div>
+
+        {/* Toast */}
+        {toast && (
+          <div style={{
+            position: "absolute",
+            bottom: 60,
+            left: "50%",
+            transform: "translateX(-50%)",
+            background: "var(--ink)",
+            color: "var(--paper)",
+            padding: "10px 18px",
+            border: "var(--bw-heavy) solid var(--ink)",
+            boxShadow: "3px 3px 0 var(--brand)",
+            fontFamily: "var(--f-mono)",
+            fontSize: 12,
+            letterSpacing: "0.12em",
+            textTransform: "uppercase",
+            zIndex: 50,
+            animation: "toastIn 200ms ease",
+          }}>{toast}</div>
+        )}
+
+        {/* 3D Preview modal */}
+        {show3D && (
+          <Preview3D
+            product={product}
+            garmentColor={garmentColor}
+            layersByView={layersByView}
+            onClose={()=>setShow3D(false)}
+          />
+        )}
+      </main>
+
+      {/* RIGHT PANEL */}
+      <aside className="studio__panel studio__panel--right">
+        <div className="studio__panel-head">
+          <span>{selected ? "EDIT — " + selected.name : "PRODUCT"}</span>
+          <button className="iconbtn" style={{ width: 24, height: 24, borderRadius: 4 }}><Icon.eye width="12" height="12"/></button>
+        </div>
+
+        {/* PRODUCT BLOCK */}
+        <div style={{ padding: 14, borderBottom: "var(--bw) solid var(--ink)" }}>
+          <div className="prop__label" style={{ marginBottom: 6 }}>PRODUCT</div>
+          <select className="input" value={product.id} onChange={(e)=>{
+            const p = PRODUCTS.find(x => x.id === e.target.value);
+            setProduct(p);
+            setGarmentColor(p.colors[0]);
+          }}>
+            {CATEGORIES.map(c => (
+              <optgroup key={c.id} label={c.name.toUpperCase()}>
+                {PRODUCTS.filter(p => p.cat === c.id).map(p => (
+                  <option key={p.id} value={p.id}>{p.name} — ${p.price}</option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+          <div className="prop__label mt-16">COLOR</div>
+          <div className="prop__swatches">
+            {product.colors.map(c => (
+              <button key={c} className="prop__swatch" style={{ background: c }} aria-pressed={garmentColor === c} onClick={()=>setGarmentColor(c)}/>
+            ))}
+          </div>
+        </div>
+
+        {/* SELECTED LAYER PROPERTIES */}
+        {selected ? (
+          <div style={{ flex: 1, overflowY: "auto" }}>
+            {selected.type === "text" && (
+              <>
+                <div className="prop">
+                  <div className="prop__label">TEXT</div>
+                  <div className="prop__row">
+                    <textarea value={selected.text} onChange={(e)=>updateLayer(selected.id, { text: e.target.value, name: e.target.value })}/>
+                  </div>
+                </div>
+                <div className="prop">
+                  <div className="prop__label">FONT</div>
+                  <div className="prop__row">
+                    <select className="input" value={selected.font} onChange={(e)=>updateLayer(selected.id, { font: e.target.value })}>
+                      {FONT_PRESETS.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
+                    </select>
+                  </div>
+                </div>
+                <div className="prop">
+                  <div className="prop__label">SIZE — {selected.size}px</div>
+                  <input type="range" min="8" max="120" value={selected.size} className="slider"
+                         onChange={(e)=>updateLayer(selected.id, { size: +e.target.value })}/>
+                </div>
+                <div className="prop">
+                  <div className="prop__label">COLOR</div>
+                  <div className="prop__swatches">
+                    {["#1F1B16","#F2EBDC","#A53B2E","#FF4A1C","#3B5A3F","#5A6F8B","#FF7A2E","#FFFFFF"].map(c => (
+                      <button key={c} className="prop__swatch" style={{ background: c }} aria-pressed={selected.color === c} onClick={()=>updateLayer(selected.id, { color: c })}/>
+                    ))}
+                  </div>
+                </div>
+                <div className="prop">
+                  <div className="prop__label">ALIGN</div>
+                  <div className="prop__seg">
+                    <button aria-pressed>LEFT</button>
+                    <button>CENTER</button>
+                    <button>RIGHT</button>
+                  </div>
+                </div>
+                <div className="prop">
+                  <div className="prop__label">STYLE</div>
+                  <div className="prop__seg">
+                    <button aria-pressed>STRAIGHT</button>
+                    <button>ARCH</button>
+                    <button>CIRCLE</button>
+                  </div>
+                </div>
+                <div className="prop">
+                  <div className="prop__label">ROTATION — {selected.rot}°</div>
+                  <input type="range" min="-45" max="45" value={selected.rot} className="slider"
+                         onChange={(e)=>updateLayer(selected.id, { rot: +e.target.value })}/>
+                </div>
+              </>
+            )}
+
+            {selected.type === "image" && (
+              <>
+                <div className="prop">
+                  <div className="prop__label">IMAGE</div>
+                  <div style={{ aspectRatio: "1/1", border: "var(--bw) solid var(--ink)", borderRadius: 4, background: "var(--paper-2)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                    <img src={selected.src} style={{ width: "55%", height: "55%", objectFit: "contain" }}/>
+                  </div>
+                </div>
+                <div className="prop">
+                  <div className="prop__label">SCALE — {Math.round(selected.scale * 100)}%</div>
+                  <input type="range" min="20" max="200" value={selected.scale * 100} className="slider"
+                         onChange={(e)=>updateLayer(selected.id, { scale: +e.target.value / 100 })}/>
+                </div>
+                <div className="prop">
+                  <div className="prop__label">ROTATION — {selected.rot}°</div>
+                  <input type="range" min="-180" max="180" value={selected.rot} className="slider"
+                         onChange={(e)=>updateLayer(selected.id, { rot: +e.target.value })}/>
+                </div>
+                <div className="prop">
+                  <div className="prop__label">EFFECT</div>
+                  <div className="prop__seg">
+                    <button aria-pressed>NONE</button>
+                    <button>MONO</button>
+                    <button>HALFTONE</button>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {selected.type === "shape" && (
+              <>
+                <div className="prop">
+                  <div className="prop__label">SHAPE</div>
+                  <div className="prop__seg">
+                    {["star","circle","square","line"].map(s => (
+                      <button key={s} aria-pressed={selected.shape === s} onClick={()=>updateLayer(selected.id, { shape: s })}>{s.toUpperCase()}</button>
+                    ))}
+                  </div>
+                </div>
+                <div className="prop">
+                  <div className="prop__label">COLOR</div>
+                  <div className="prop__swatches">
+                    {["#1F1B16","#F2EBDC","#A53B2E","#FF4A1C","#3B5A3F","#5A6F8B","#FF7A2E"].map(c => (
+                      <button key={c} className="prop__swatch" style={{ background: c }} aria-pressed={selected.color === c} onClick={()=>updateLayer(selected.id, { color: c })}/>
+                    ))}
+                  </div>
+                </div>
+                <div className="prop">
+                  <div className="prop__label">SCALE — {Math.round(selected.scale * 100)}%</div>
+                  <input type="range" min="20" max="200" value={selected.scale * 100} className="slider"
+                         onChange={(e)=>updateLayer(selected.id, { scale: +e.target.value / 100 })}/>
+                </div>
+              </>
+            )}
+
+            <div className="prop">
+              <div className="prop__label">PRINT METHOD (AUTO)</div>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: 8, background: "var(--paper-2)", borderRadius: 4, border: "var(--bw) solid var(--ink)" }}>
+                <span className="mono">SCREEN · 2 INKS</span>
+                <span className="mono" style={{ color: "var(--brand)" }}>+$0.00</span>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div style={{ padding: 24, color: "var(--muted)", fontSize: 13, textAlign: "center" }}>
+            <Icon.layers width="32" height="32"/>
+            <p>Select a layer to edit its properties.</p>
+          </div>
+        )}
+
+        {/* TEMPLATES quick load */}
+        <div className="studio__panel-head"><span>QUICK TEMPLATES</span></div>
+        <div style={{ padding: 10, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+          {TEMPLATES.slice(0, 4).map(t => (
+            <button key={t.id} className="tpl" style={{ aspectRatio: "1/1", padding: 6 }} onClick={()=>loadTemplate(t.art)}>
+              <TemplateArt kind={t.art} color={t.color} size={0.4}/>
+              <div className="tpl__label" style={{ padding: "3px 6px" }}>
+                <span className="tpl__label-name" style={{ fontSize: 11 }}>{t.name}</span>
+              </div>
+            </button>
+          ))}
+        </div>
+
+        {/* Footer CTA */}
+        <div style={{ padding: 12, borderTop: "var(--bw) solid var(--ink)", background: "var(--paper-2)" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
+            <span className="mono">SUBTOTAL</span>
+            <span className="display" style={{ fontSize: 22 }}>${product.price}</span>
+          </div>
+          <button className="btn btn--primary full" style={{ justifyContent: "center" }}
+                  onClick={()=>{ addToCart({ product, color: garmentColor, size: product.sizes[0], qty: 1, custom: true, design: layers }); setRoute("cart"); }}>
+            ADD TO CART →
+          </button>
+        </div>
+      </aside>
+    </div>
+  );
+}
+
+// ============================================================
+// LayerRender — paints text/image/shape inside the print area
+// ============================================================
+function LayerRender({ layer, selected, onSelect, onChange }) {
+  const fontFamily = FONT_PRESETS.find(f => f.id === layer.font)?.family || "inherit";
+  const [editing, setEditing] = React.useState(false);
+  const editRef = React.useRef(null);
+
+  React.useEffect(() => {
+    if (editing && editRef.current) {
+      editRef.current.focus();
+      // place caret at end
+      const range = document.createRange();
+      range.selectNodeContents(editRef.current);
+      range.collapse(false);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+    }
+  }, [editing]);
+
+  const common = {
+    position: "absolute",
+    left: "50%",
+    top: "50%",
+    transform: `translate(-50%, -50%) translate(${layer.x}px, ${layer.y}px) rotate(${layer.rot || 0}deg) scale(${layer.scale || 1})`,
+    pointerEvents: "auto",
+    cursor: editing ? "text" : "pointer",
+    outline: selected ? "2px solid var(--brand)" : "none",
+    outlineOffset: 4,
+  };
+
+  if (layer.type === "text") {
+    return (
+      <div
+        ref={editRef}
+        contentEditable={editing}
+        suppressContentEditableWarning
+        spellCheck={false}
+        style={{
+          ...common,
+          fontFamily,
+          fontSize: layer.size,
+          color: layer.color,
+          letterSpacing: "0.02em",
+          textTransform: fontFamily.includes("Caveat") ? "none" : "uppercase",
+          whiteSpace: "pre-wrap",
+          textAlign: "center",
+          lineHeight: 1,
+          padding: 4,
+          outline: editing ? "2px dashed var(--brand)" : (selected ? "2px solid var(--brand)" : "none"),
+          minWidth: editing ? 40 : undefined,
+        }}
+        onClick={(e)=>{ e.stopPropagation(); if (!editing) onSelect(); }}
+        onDoubleClick={(e)=>{ e.stopPropagation(); onSelect(); setEditing(true); }}
+        onBlur={(e)=>{
+          if (editing) {
+            const text = e.currentTarget.textContent;
+            onChange && onChange({ text, name: text.slice(0, 40) || "TEXT" });
+            setEditing(false);
+          }
+        }}
+        onKeyDown={(e)=>{
+          if (editing && (e.key === "Escape" || (e.key === "Enter" && !e.shiftKey))) {
+            e.preventDefault();
+            e.currentTarget.blur();
+          }
+        }}>
+        {layer.text}
+      </div>
+    );
+  }
+  if (layer.type === "image") {
+    return (
+      <img src={layer.src} alt={layer.name}
+           style={{
+             ...common,
+             width: 90,
+             height: 90,
+             objectFit: "contain",
+           }}
+           onClick={(e)=>{ e.stopPropagation(); onSelect(); }}/>
+    );
+  }
+  if (layer.type === "shape") {
+    const shapes = {
+      star: <svg viewBox="0 0 24 24" width="48" height="48" style={{ display: "block" }}><path d="M12 2l3 7h7l-5.5 4.5L18 21l-6-4-6 4 1.5-7.5L2 9h7z" fill={layer.color}/></svg>,
+      circle: <div style={{ width: 48, height: 48, borderRadius: 999, background: layer.color }}/>,
+      square: <div style={{ width: 48, height: 48, background: layer.color }}/>,
+      line: <div style={{ width: 120, height: 4, background: layer.color }}/>,
+      dot: <div style={{ display: "flex", gap: 6 }}><span style={{width:8,height:8,borderRadius:999,background:layer.color}}/><span style={{width:8,height:8,borderRadius:999,background:layer.color}}/><span style={{width:8,height:8,borderRadius:999,background:layer.color}}/></div>,
+      heart: <svg viewBox="0 0 24 24" width="48" height="48"><path d="M12 21s-7-4.5-9-9c-1.5-3.5 1-7 4.5-7 2 0 3.5 1 4.5 2.5 1-1.5 2.5-2.5 4.5-2.5 3.5 0 6 3.5 4.5 7-2 4.5-9 9-9 9z" fill={layer.color}/></svg>,
+    };
+    return (
+      <div style={common} onClick={(e)=>{ e.stopPropagation(); onSelect(); }}>
+        {shapes[layer.shape] || shapes.star}
+      </div>
+    );
+  }
+  return null;
+}
+
+window.CustomizerScreen = CustomizerScreen;
+
+// ============================================================
+// Preview3D — modal showing all three views with rotation
+// ============================================================
+function Preview3D({ product, garmentColor, layersByView, onClose }) {
+  const [activeView, setActiveView] = React.useState("front");
+  const [angle, setAngle] = React.useState(0);
+  const [autoSpin, setAutoSpin] = React.useState(true);
+  const dragRef = React.useRef(null);
+
+  // Auto-spin
+  React.useEffect(() => {
+    if (!autoSpin) return;
+    let raf;
+    const start = performance.now();
+    const tick = (t) => {
+      setAngle((t - start) * 0.04);
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [autoSpin]);
+
+  // Drag to rotate
+  function onPointerDown(e) {
+    setAutoSpin(false);
+    const startX = e.clientX;
+    const startAngle = angle;
+    const onMove = (ev) => setAngle(startAngle + (ev.clientX - startX) * 0.6);
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  }
+
+  const printTop = product.garment === "cap" ? "30%" : product.garment === "mug" ? "44%" : "40%";
+  const views = ["front", "back", "sleeve"];
+
+  return (
+    <div style={{
+      position: "fixed", inset: 0, background: "rgba(20,17,13,0.85)",
+      zIndex: 200, display: "flex", alignItems: "center", justifyContent: "center",
+      padding: 24, backdropFilter: "blur(6px)",
+    }} onClick={onClose}>
+      <div onClick={(e)=>e.stopPropagation()} style={{
+        background: "var(--paper)", border: "var(--bw-heavy) solid var(--ink)",
+        borderRadius: 4, padding: 0, maxWidth: 960, width: "100%", maxHeight: "90vh",
+        display: "flex", flexDirection: "column", boxShadow: "6px 6px 0 var(--brand)",
+        overflow: "hidden",
+      }}>
+        {/* header */}
+        <div style={{ padding: "12px 16px", borderBottom: "var(--bw) solid var(--ink)", display: "flex", justifyContent: "space-between", alignItems: "center", background: "var(--paper-2)" }}>
+          <div>
+            <div className="eyebrow">// 3D PREVIEW</div>
+            <div className="display" style={{ fontSize: 22, marginTop: 2 }}>{product.name.toUpperCase()}</div>
+          </div>
+          <button className="iconbtn" onClick={onClose} title="Close">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M6 6l12 12M18 6L6 18"/></svg>
+          </button>
+        </div>
+
+        {/* 3D stage */}
+        <div
+          ref={dragRef}
+          onPointerDown={onPointerDown}
+          style={{
+            position: "relative",
+            flex: 1,
+            background:
+              "radial-gradient(circle at 50% 40%, var(--paper-2), var(--paper) 70%)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            cursor: "grab",
+            perspective: 1400,
+            minHeight: 420,
+            overflow: "hidden",
+          }}>
+          <div style={{
+            position: "relative",
+            width: 320, height: 380,
+            transformStyle: "preserve-3d",
+            transform: `rotateY(${angle}deg)`,
+            transition: autoSpin ? "none" : "transform 200ms ease-out",
+          }}>
+            {views.map((v, i) => (
+              <div key={v} style={{
+                position: "absolute", inset: 0,
+                transform: `rotateY(${i * 120}deg) translateZ(180px)`,
+                backfaceVisibility: "hidden",
+              }}>
+                <div style={{ position: "relative", width: "100%", height: "100%" }}>
+                  <Garment kind={product.garment} color={garmentColor}/>
+                  <div style={{
+                    position: "absolute",
+                    top: printTop, left: "50%",
+                    transform: "translateX(-50%)",
+                    width: "36%", aspectRatio: "1/1",
+                    pointerEvents: "none",
+                  }}>
+                    {(layersByView[v] || []).filter(l => l.visible).map(l => (
+                      <LayerRender key={l.id} layer={l} selected={false} onSelect={()=>{}}/>
+                    ))}
+                  </div>
+                  <div style={{
+                    position: "absolute", bottom: -28, left: "50%", transform: "translateX(-50%)",
+                    fontFamily: "var(--f-mono)", fontSize: 10, letterSpacing: "0.2em",
+                    color: "var(--muted)", textTransform: "uppercase",
+                  }}>{v}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+          <div style={{
+            position: "absolute", top: 14, left: 14,
+            fontFamily: "var(--f-mono)", fontSize: 10, letterSpacing: "0.16em",
+            color: "var(--muted)", textTransform: "uppercase",
+            pointerEvents: "none",
+          }}>DRAG TO ROTATE</div>
+        </div>
+
+        {/* footer controls */}
+        <div style={{ padding: 12, borderTop: "var(--bw) solid var(--ink)", display: "flex", justifyContent: "space-between", alignItems: "center", background: "var(--paper-2)" }}>
+          <div className="studio__view-toggle">
+            {views.map(v => (
+              <button key={v} aria-pressed={activeView === v}
+                onClick={()=>{
+                  setAutoSpin(false);
+                  setActiveView(v);
+                  const target = views.indexOf(v) * -120;
+                  setAngle(target);
+                }}>{v.toUpperCase()}</button>
+            ))}
+          </div>
+          <button className="btn btn--sm" onClick={()=>setAutoSpin(s => !s)}>
+            {autoSpin ? "⏸ PAUSE SPIN" : "▶ AUTO SPIN"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+window.Preview3D = Preview3D;
