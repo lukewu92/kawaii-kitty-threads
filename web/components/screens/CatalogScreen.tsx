@@ -1,7 +1,7 @@
 "use client";
 import React, { useState } from "react";
 import { ProductCard } from "../Chrome";
-import { PRODUCTS, CATEGORIES } from "@/lib/data";
+import { useProducts, useCategories } from "@/lib/queries";
 import type { Product } from "@/lib/types";
 
 type Props = {
@@ -11,6 +11,8 @@ type Props = {
 };
 
 export function CatalogScreen({ openProduct, openCustomizer, layout }: Props) {
+  const { data: PRODUCTS = [] } = useProducts();
+  const { data: CATEGORIES = [] } = useCategories();
   const [cat, setCat] = useState("all");
   const [sort, setSort] = useState("featured");
   const [printType, setPrintType] = useState("all");

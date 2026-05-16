@@ -3,7 +3,7 @@ import React, { useState } from "react";
 import { Icon } from "../Icon";
 import { Garment } from "../Garment";
 import { ProductCard } from "../Chrome";
-import { PRODUCTS } from "@/lib/data";
+import { useProducts } from "@/lib/queries";
 import type { CartItem, Route } from "@/lib/types";
 
 type Props = {
@@ -13,6 +13,7 @@ type Props = {
 };
 
 export function CartScreen({ cart, setCart, setRoute }: Props) {
+  const { data: PRODUCTS = [] } = useProducts();
   const [promo, setPromo] = useState("");
   const [promoApplied, setPromoApplied] = useState(false);
 

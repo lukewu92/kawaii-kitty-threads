@@ -4,7 +4,7 @@ import { Icon } from "../Icon";
 import { Garment } from "../Garment";
 import { TemplateArt } from "../TemplateArt";
 import { ProductCard, TemplateCard } from "../Chrome";
-import { PRODUCTS, TEMPLATES, CATEGORIES, REVIEWS } from "@/lib/data";
+import { useCategories, useProducts, useTemplates, useReviews } from "@/lib/queries";
 import type { Route, Product, Template } from "@/lib/types";
 
 type Props = {
@@ -15,6 +15,10 @@ type Props = {
 };
 
 export function HomeScreen({ setRoute, openProduct, openTemplate, openCustomizer }: Props) {
+  const { data: PRODUCTS = [] } = useProducts();
+  const { data: TEMPLATES = [] } = useTemplates();
+  const { data: CATEGORIES = [] } = useCategories();
+  const { data: REVIEWS = [] } = useReviews();
   const featuredProducts = PRODUCTS.slice(0, 4);
   const featuredTpls = TEMPLATES.slice(0, 4);
 

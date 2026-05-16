@@ -3,7 +3,7 @@ import React, { useState } from "react";
 import { Icon } from "../Icon";
 import { Garment } from "../Garment";
 import { ProductCard } from "../Chrome";
-import { PRODUCTS } from "@/lib/data";
+import { useProducts } from "@/lib/queries";
 import type { Product, Route, CartItem } from "@/lib/types";
 
 type Props = {
@@ -15,6 +15,7 @@ type Props = {
 };
 
 export function ProductScreen({ product, openCustomizer, openProduct, addToCart, setRoute }: Props) {
+  const { data: PRODUCTS = [] } = useProducts();
   const [color, setColor] = useState(product.colors[0]);
   const [size, setSize] = useState(product.sizes[Math.min(2, product.sizes.length - 1)]);
   const [view, setView] = useState(0);

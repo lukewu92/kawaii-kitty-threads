@@ -3,7 +3,7 @@ import React, { useState, useRef, useEffect, useMemo, useCallback } from "react"
 import { Icon } from "../Icon";
 import { Garment } from "../Garment";
 import { TemplateArt } from "../TemplateArt";
-import { PRODUCTS, TEMPLATES, CATEGORIES } from "@/lib/data";
+import { useProducts, useTemplates, useCategories, useCustomizerSession, useSaveCustomizerSession } from "@/lib/queries";
 import type { Product, Template, Route, CartItem, Layer, ViewKey, TemplateArtKind } from "@/lib/types";
 
 type LIBStamp = { id: string; label: string; kind: "glyph" | "stamp" | "round" };
@@ -97,6 +97,12 @@ type Props = {
 type LayersByView = Record<ViewKey, Layer[]>;
 
 export function CustomizerScreen({ initialProduct, initialTemplate, addToCart, setRoute }: Props) {
+  const { data: PRODUCTS = [] } = useProducts();
+  const { data: TEMPLATES = [] } = useTemplates();
+  const { data: CATEGORIES = [] } = useCategories();
+  const { data: cloudSession, isFetched: cloudFetched } = useCustomizerSession();
+  const saveSession = useSaveCustomizerSession();
+
   const seedProduct = useMemo(() => {
     if (initialTemplate) {
       const match = PRODUCTS.find(p => p.garment === initialTemplate.garment);
@@ -106,7 +112,7 @@ export function CustomizerScreen({ initialProduct, initialTemplate, addToCart, s
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const [product, setProduct] = useState<Product>(seedProduct);
-  const [garmentColor, setGarmentColor] = useState<string>(seedProduct.colors[0]);
+  const [garmentColor, setGarmentColor] = useState<string>(seedProduct?.colors[0] ?? "#F2EBDC");
   const [view, setView] = useState<ViewKey>("front");
   const [activePanel, setActivePanel] = useState<"layers"|"text"|"images"|"shapes">("layers");
 
@@ -121,6 +127,19 @@ export function CustomizerScreen({ initialProduct, initialTemplate, addToCart, s
     back:  [],
     sleeve: [],
   });
+
+  // One-shot hydrate from the cloud session — unless this customizer was opened
+  // with an explicit template or product (those override the saved state).
+  const cloudHydrated = useRef(false);
+  useEffect(() => {
+    if (cloudHydrated.current || !cloudFetched) return;
+    cloudHydrated.current = true;
+    if (initialTemplate || initialProduct || !cloudSession) return;
+    const p = PRODUCTS.find(x => x.id === cloudSession.product_id);
+    if (p) { setProduct(p); setGarmentColor(cloudSession.garment_color || p.colors[0]); }
+    if (cloudSession.view) setView(cloudSession.view);
+    if (cloudSession.layers_by_view) setLayersByView(cloudSession.layers_by_view as LayersByView);
+  }, [cloudFetched, cloudSession, PRODUCTS, initialTemplate, initialProduct]);
   const layers = layersByView[view];
   const setLayers = useCallback((next: Layer[] | ((prev: Layer[]) => Layer[])) => {
     setLayersByView(prev => ({
@@ -189,7 +208,32 @@ export function CustomizerScreen({ initialProduct, initialTemplate, addToCart, s
       if (state.v) setView(state.v);
       if (state.l) setLayersByView(state.l);
     } catch { /* ignore */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // ── Debounced cloud save. Skip the first run (which would echo the cloud
+  // value back), then push edits after 800ms of inactivity. ──
+  const saveSessionRef = useRef(saveSession);
+  saveSessionRef.current = saveSession;
+  const firstSaveSkipped = useRef(false);
+  useEffect(() => {
+    if (!product) return;
+    if (!cloudFetched) return;
+    if (!firstSaveSkipped.current) { firstSaveSkipped.current = true; return; }
+    const handle = setTimeout(() => {
+      saveSessionRef.current.mutate({
+        product_id: product.id,
+        garment_color: garmentColor,
+        view,
+        layers_by_view: layersByView,
+      });
+    }, 800);
+    return () => clearTimeout(handle);
+  }, [product, garmentColor, view, layersByView, cloudFetched]);
+
+  if (!product) {
+    return <div className="container container--wide" style={{ paddingTop: 40 }}>Loading…</div>;
+  }
 
   return (
     <div className="studio">

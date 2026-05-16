@@ -1,10 +1,11 @@
 "use client";
 import React, { useState } from "react";
 import { TemplateCard } from "../Chrome";
-import { TEMPLATES } from "@/lib/data";
+import { useTemplates } from "@/lib/queries";
 import type { Template, Route } from "@/lib/types";
 
 export function TemplatesScreen({ openTemplate }: { setRoute: (r: Route) => void; openTemplate: (t: Template) => void }) {
+  const { data: TEMPLATES = [] } = useTemplates();
   const [tag, setTag] = useState("all");
   const tags = ["all", ...Array.from(new Set(TEMPLATES.map(t => t.vibe)))];
   const items = TEMPLATES.filter(t => tag === "all" || t.vibe === tag);
