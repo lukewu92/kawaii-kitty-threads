@@ -1,24 +1,24 @@
 "use client";
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { Icon } from "../Icon";
 import { Garment } from "../Garment";
 import { ProductCard } from "../Chrome";
 import { useProducts } from "@/lib/queries";
-import { useCart } from "@/lib/store";
 import type { Product } from "@/lib/types";
 
 export function ProductScreen({ product }: { product: Product }) {
   const router = useRouter();
-  const { addToCart } = useCart();
-  const openCustomizer = (p?: Product) => router.push(p ? `/customizer?product=${p.id}` : "/customizer");
+  // Color/size carry into the customizer via query params so the user's
+  // preview choice doesn't reset.
+  const openCustomizer = (p: Product, c: string, s: string) =>
+    router.push(`/customizer?product=${p.id}&color=${encodeURIComponent(c)}&size=${encodeURIComponent(s)}`);
   const openProduct = (p: Product) => router.push(`/products/${p.id}`);
-  const setRoute = (r: string) => router.push(r === "home" ? "/" : `/${r}`);
   const { data: PRODUCTS = [] } = useProducts();
   const [color, setColor] = useState(product.colors[0]);
   const [size, setSize] = useState(product.sizes[Math.min(2, product.sizes.length - 1)]);
   const [view, setView] = useState(0);
-  const [qty, setQty] = useState(1);
 
   const views = ["FRONT", "BACK", "DETAIL"];
   const related = PRODUCTS
@@ -28,8 +28,8 @@ export function ProductScreen({ product }: { product: Product }) {
   return (
     <div className="container container--wide" style={{ paddingTop: 24, paddingBottom: 60 }}>
       <div className="mono fg-muted" style={{ marginBottom: 18 }}>
-        <a onClick={() => setRoute("home")} style={{ cursor: "pointer" }}>HOME</a> /
-        <a onClick={() => setRoute("catalog")} style={{ cursor: "pointer" }}> SHOP</a> /
+        <Link href="/" style={{ color: "inherit" }}>HOME</Link> /
+        <Link href="/catalog" style={{ color: "inherit" }}> SHOP</Link> /
         <span style={{ color: "var(--ink)" }}> {product.name.toUpperCase()}</span>
       </div>
 
@@ -60,8 +60,11 @@ export function ProductScreen({ product }: { product: Product }) {
           <div className="eyebrow mb-2">/ {product.primary_category.toUpperCase()} · NO. {product.id.slice(1)}</div>
           <h1 className="pdp__title">{product.name}</h1>
           <div style={{ display: "flex", alignItems: "center", gap: 16, marginTop: 8 }}>
-            <div className="pdp__price">${product.price}</div>
+            <div className="pdp__price">FROM ${product.price}</div>
             <div style={{ color: "var(--brand)", letterSpacing: 2 }}>★★★★★ <span className="mono fg-muted">128 reviews</span></div>
+          </div>
+          <div className="mono fg-muted" style={{ marginTop: 4, fontSize: 11 }}>
+            BLANK PRICE · DESIGN COST ADDED IN STUDIO
           </div>
 
           <p style={{ marginTop: 18, maxWidth: 480 }}>
@@ -90,21 +93,15 @@ export function ProductScreen({ product }: { product: Product }) {
             </div>
           </div>
 
-          <div style={{ marginTop: 22, display: "flex", gap: 12, alignItems: "center" }}>
-            <div className="qty">
-              <button onClick={() => setQty(Math.max(1, qty-1))}>−</button>
-              <span>{qty}</span>
-              <button onClick={() => setQty(qty+1)}>+</button>
-            </div>
-            <button className="btn btn--primary btn--lg grow" style={{ justifyContent: "center" }}
-                    onClick={() => { addToCart({ product, color, size, qty }); setRoute("cart"); }}>
-              ADD TO CART — ${product.price * qty}
-            </button>
-          </div>
-
-          <button className="btn btn--lg full" style={{ marginTop: 10, justifyContent: "center" }} onClick={() => openCustomizer(product)}>
-            CUSTOMIZE THIS → DESIGN STUDIO
+          <button
+            className="btn btn--primary btn--lg full"
+            style={{ marginTop: 22, justifyContent: "center" }}
+            onClick={() => openCustomizer(product, color, size)}>
+            DESIGN THIS BLANK <Icon.arrow width="18" height="18"/>
           </button>
+          <div className="mono fg-muted tcenter" style={{ marginTop: 8, fontSize: 11 }}>
+            Pick a template or start from scratch in the Design Studio.
+          </div>
 
           <div style={{ marginTop: 28, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 0, border: "var(--bw) solid var(--ink)", borderRadius: 4 }}>
             {[
@@ -141,11 +138,11 @@ export function ProductScreen({ product }: { product: Product }) {
       <div style={{ borderTop: "var(--bw) solid var(--ink)", paddingTop: 40 }}>
         <div className="section__head">
           <h2 className="display" style={{ fontSize: 48, margin: 0 }}>YOU MIGHT ALSO <em style={{ color: "var(--brand)", fontStyle: "normal" }}>WANT</em></h2>
-          <button className="btn" onClick={() => setRoute("catalog")}>BACK TO SHOP →</button>
+          <Link href="/catalog" className="btn" style={{ textDecoration: "none" }}>BACK TO SHOP →</Link>
         </div>
         <div className="grid">
           {related.map(p => (
-            <ProductCard key={p.id} product={p} onClick={() => { window.scrollTo(0, 0); openProduct(p); }} onCustomize={openCustomizer}/>
+            <ProductCard key={p.id} product={p} onClick={() => { window.scrollTo(0, 0); openProduct(p); }} onCustomize={(p) => openCustomizer(p, p.colors[0], p.sizes[0])}/>
           ))}
         </div>
       </div>

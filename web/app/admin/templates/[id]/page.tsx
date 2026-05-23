@@ -149,7 +149,7 @@ export default function AdminTemplateEditor() {
         </aside>
 
         {/* CENTRE — preview canvas */}
-        <main style={{ position: "relative", border: "var(--bw) solid var(--ink)", borderRadius: 4, background: "var(--paper-2)" }}>
+        <main className="no-grain" style={{ border: "var(--bw) solid var(--ink)", borderRadius: 4, background: "var(--paper-2)" }}>
           <Garment kind={previewGarment} color="#E8DEC6"/>
           <CustomizerCanvas
             garment={previewGarment}

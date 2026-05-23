@@ -6,18 +6,31 @@ import { useShallow } from "zustand/react/shallow";
 import type { CartItem } from "./data";
 
 // ── Cart store (persisted) ──────────────────────────────────────────────
+type NewCartItem = Omit<CartItem, "id"> & { id?: string };
 type CartStore = {
   cart: CartItem[];
-  addToCart: (item: CartItem) => void;
+  addToCart: (item: NewCartItem) => string;          // returns the new item id
+  updateCartItem: (id: string, item: Omit<CartItem, "id">) => void;
   setCart: (cart: CartItem[]) => void;
   clearCart: () => void;
 };
+
+const newCartId = () =>
+  (typeof crypto !== "undefined" && "randomUUID" in crypto)
+    ? crypto.randomUUID()
+    : `ci_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
 export const useCartStore = create<CartStore>()(
   persist(
     (set) => ({
       cart: [],
-      addToCart: (item) => set((s) => ({ cart: [...s.cart, item] })),
+      addToCart: (item) => {
+        const id = item.id ?? newCartId();
+        set((s) => ({ cart: [...s.cart, { ...item, id }] }));
+        return id;
+      },
+      updateCartItem: (id, item) =>
+        set((s) => ({ cart: s.cart.map(ci => ci.id === id ? { ...item, id } : ci) })),
       setCart: (cart) => set({ cart }),
       clearCart: () => set({ cart: [] }),
     }),
@@ -27,6 +40,14 @@ export const useCartStore = create<CartStore>()(
       // Skip auto-rehydration; we trigger it from <StoreHydrate/> after mount
       // so initial server HTML and first client render agree.
       skipHydration: true,
+      // Backfill ids on legacy persisted carts and normalize the design shape.
+      onRehydrateStorage: () => (state) => {
+        if (!state?.cart) return;
+        state.cart = state.cart.map((ci) => ({
+          ...ci,
+          id: ci.id ?? newCartId(),
+        }));
+      },
     },
   ),
 );
@@ -77,6 +98,7 @@ export function useCart() {
   return useCartStore(useShallow((s) => ({
     cart: s.cart,
     addToCart: s.addToCart,
+    updateCartItem: s.updateCartItem,
     setCart: s.setCart,
     clearCart: s.clearCart,
   })));

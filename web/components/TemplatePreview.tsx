@@ -150,8 +150,10 @@ function PreviewImage({ src, x, y, rotation, scale, printPx }: {
 }) {
   const img = useImage(src);
   if (!img) return null;
-  const w = 0.225 * printPx;
-  const h = 0.225 * printPx;
+  const naturalAspect = img.naturalHeight > 0 ? img.naturalWidth / img.naturalHeight : 1;
+  const longSide = 0.225 * printPx;
+  const w = naturalAspect >= 1 ? longSide : longSide * naturalAspect;
+  const h = naturalAspect >= 1 ? longSide / naturalAspect : longSide;
   return (
     <Group x={x} y={y} rotation={rotation} scaleX={scale} scaleY={scale} listening={false}>
       <KImage image={img} width={w} height={h} offsetX={w / 2} offsetY={h / 2}/>

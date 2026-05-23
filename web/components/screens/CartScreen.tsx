@@ -6,11 +6,33 @@ import { Garment } from "../Garment";
 import { ProductCard } from "../Chrome";
 import { useProducts } from "@/lib/queries";
 import { useCart } from "@/lib/store";
+import { getSessionId } from "@/lib/queries";
 import type { CartItem } from "@/lib/types";
 
 export function CartScreen() {
   const router = useRouter();
   const { cart, setCart } = useCart();
+  const [checkingOut, setCheckingOut] = useState(false);
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
+
+  async function startCheckout() {
+    if (cart.length === 0) return;
+    setCheckingOut(true);
+    setCheckoutError(null);
+    try {
+      const res = await fetch("/api/checkout/session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cart, session_id: getSessionId() }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.url) throw new Error(json.error || "Checkout failed");
+      window.location.href = json.url;
+    } catch (e: unknown) {
+      setCheckingOut(false);
+      setCheckoutError(e instanceof Error ? e.message : "Checkout failed");
+    }
+  }
   const setRoute = (r: string) => router.push(r === "home" ? "/" : `/${r}`);
   const { data: PRODUCTS = [] } = useProducts();
   const [promo, setPromo] = useState("");
@@ -82,7 +104,9 @@ export function CartScreen() {
                 <div className="cart-item__meta">
                   {item.custom ? "CUSTOM DESIGN · " : ""}
                   SIZE {item.size} · COLOR <span style={{ display: "inline-block", width: 9, height: 9, background: item.color, border: "1px solid var(--ink)", verticalAlign: "middle", borderRadius: 999, marginLeft: 2, marginRight: 4 }}/>
-                  {item.custom ? `${(item.design || []).length} LAYERS` : "STANDARD"}
+                  {item.custom
+                    ? `${Object.values(item.design ?? {}).reduce((n, ls) => n + ls.length, 0)} LAYERS`
+                    : "STANDARD"}
                 </div>
                 <div className="qty">
                   <button onClick={() => updateQty(idx, -1)}>−</button>
@@ -93,7 +117,7 @@ export function CartScreen() {
               <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 8 }}>
                 <span className="cart-item__price">${lineTotal(item).toFixed(2)}</span>
                 <div style={{ display: "flex", gap: 4 }}>
-                  {item.custom && <button className="iconbtn" style={{ width: 28, height: 28 }} title="Edit design" onClick={() => setRoute("customizer")}>
+                  {item.custom && <button className="iconbtn" style={{ width: 28, height: 28 }} title="Edit design" onClick={() => router.push(`/customizer?edit=${item.id}`)}>
                     <Icon.text width="12" height="12"/>
                   </button>}
                   <button className="iconbtn" style={{ width: 28, height: 28 }} title="Remove" onClick={() => removeItem(idx)}>
@@ -154,9 +178,18 @@ export function CartScreen() {
             <span>${total + Math.round(subtotal * 0.08)}</span>
           </div>
           <div style={{ padding: 14, display: "grid", gap: 8 }}>
-            <button className="btn btn--primary btn--lg full" style={{ justifyContent: "center" }}>
-              CHECKOUT — SECURE →
+            <button
+              className="btn btn--primary btn--lg full"
+              style={{ justifyContent: "center" }}
+              disabled={checkingOut}
+              onClick={startCheckout}>
+              {checkingOut ? "REDIRECTING…" : "CHECKOUT — SECURE →"}
             </button>
+            {checkoutError && (
+              <div className="mono" style={{ color: "var(--brand)", fontSize: 11, textAlign: "center" }}>
+                {checkoutError}
+              </div>
+            )}
             <button className="btn full" style={{ justifyContent: "center" }} onClick={() => setRoute("catalog")}>
               KEEP SHOPPING
             </button>

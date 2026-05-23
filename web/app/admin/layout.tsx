@@ -41,6 +41,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           <div className="header__inner">
             <nav className="header__nav">
               <Link href="/admin" style={{ color: "var(--paper)" }}>DASHBOARD</Link>
+              <Link href="/admin/orders" style={{ color: "var(--paper)" }}>ORDERS</Link>
               <Link href="/admin/templates" style={{ color: "var(--paper)" }}>TEMPLATES</Link>
             </nav>
             <div style={{ display: "flex", alignItems: "center", gap: 12 }}>

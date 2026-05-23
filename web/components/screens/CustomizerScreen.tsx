@@ -7,6 +7,8 @@ import { useRouter } from "next/navigation";
 import { useProducts, useTemplates, useCategories, useCustomizerSession, useSaveCustomizerSession, useGarmentViews, usePrintSizeTiers } from "@/lib/queries";
 import { useCart } from "@/lib/store";
 import { computeDesignPrice } from "@/lib/pricing";
+import { exportAllViews, triggerDownloadZip, type ExportedFile } from "@/lib/export";
+import { uploadUserImage, MAX_UPLOAD_BYTES } from "@/lib/uploads";
 import type { Product, Template, Route, CartItem, Layer, ViewKey, TemplateArtKind } from "@/lib/types";
 import { CustomizerCanvas } from "../CustomizerCanvas";
 import { TemplatePreview } from "../TemplatePreview";
@@ -118,13 +120,16 @@ function makeTemplateLayers(art: TemplateArtKind): Layer[] | null {
 type Props = {
   initialProduct?: Product | null;
   initialTemplate?: Template | null;
+  initialColor?: string;
+  initialSize?: string;
+  editItem?: CartItem | null;   // when set, the customizer updates this cart item instead of adding a new one
 };
 
 type LayersByView = Record<ViewKey, Layer[]>;
 
-export function CustomizerScreen({ initialProduct, initialTemplate }: Props) {
+export function CustomizerScreen({ initialProduct, initialTemplate, initialColor, initialSize, editItem }: Props) {
   const router = useRouter();
-  const { addToCart } = useCart();
+  const { addToCart, updateCartItem } = useCart();
   const setRoute = (r: string) => router.push(r === "home" ? "/" : `/${r}`);
   const { data: PRODUCTS = [] } = useProducts();
   const { data: TEMPLATES = [] } = useTemplates();
@@ -134,18 +139,27 @@ export function CustomizerScreen({ initialProduct, initialTemplate }: Props) {
   const { data: allGarmentViews = [] } = useGarmentViews();
   const { data: tiers = [] } = usePrintSizeTiers();
 
-  // Templates are universal — applying one doesn't change the blank.
+  // Edit-mode short-circuits everything else: the customizer hydrates from
+  // the cart item being edited (product, color, size, design).
+  const editing = !!editItem;
+
   const seedProduct = useMemo(() => {
+    if (editItem) return editItem.product;
     return initialProduct || PRODUCTS[0];
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const [product, setProduct] = useState<Product>(seedProduct);
-  const [garmentColor, setGarmentColor] = useState<string>(seedProduct?.colors[0] ?? "#F2EBDC");
+  const [garmentColor, setGarmentColor] = useState<string>(() => {
+    if (editItem) return editItem.color;
+    if (initialColor && seedProduct?.colors.includes(initialColor)) return initialColor;
+    return seedProduct?.colors[0] ?? "#F2EBDC";
+  });
   const initialView = (initialTemplate?.target_view ?? "front") as ViewKey;
   const [view, setView] = useState<ViewKey>(initialView);
   const [activePanel, setActivePanel] = useState<"layers"|"text"|"images"|"shapes">("layers");
 
   const seedLayers = useMemo<Layer[]>(() => {
+    if (editItem?.design?.[initialView]) return normalizeLayers(editItem.design[initialView]);
     if (!initialTemplate) return STARTER_LAYERS;
     return (initialTemplate.layers && initialTemplate.layers.length > 0)
       ? normalizeLayers(initialTemplate.layers)
@@ -153,16 +167,24 @@ export function CustomizerScreen({ initialProduct, initialTemplate }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const [layersByView, setLayersByView] = useState<LayersByView>({
-    front: seedLayers,
-    back:  [],
-    sleeve: [],
+  const [layersByView, setLayersByView] = useState<LayersByView>(() => {
+    if (editItem?.design) {
+      // Normalize every saved view and ensure standard buckets exist.
+      const out: LayersByView = { front: [], back: [], sleeve: [] } as LayersByView;
+      for (const [k, v] of Object.entries(editItem.design)) {
+        (out as Record<string, Layer[]>)[k] = normalizeLayers(v);
+      }
+      return out;
+    }
+    return { front: seedLayers, back: [], sleeve: [] } as LayersByView;
   });
 
-  // One-shot hydrate from the cloud session — unless this customizer was opened
-  // with an explicit template or product (those override the saved state).
+  // One-shot hydrate from the cloud session. Skipped in edit mode (the cart
+  // item is the source of truth) and when an explicit template/product was
+  // passed in (those override saved state).
   const cloudHydrated = useRef(false);
   useEffect(() => {
+    if (editing) { cloudHydrated.current = true; return; }
     if (cloudHydrated.current || !cloudFetched) return;
     cloudHydrated.current = true;
     if (initialTemplate || initialProduct || !cloudSession) return;
@@ -170,7 +192,7 @@ export function CustomizerScreen({ initialProduct, initialTemplate }: Props) {
     if (p) { setProduct(p); setGarmentColor(cloudSession.garment_color || p.colors[0]); }
     if (cloudSession.view) setView(cloudSession.view);
     if (cloudSession.layers_by_view) setLayersByView(normalizeLayersByView(cloudSession.layers_by_view) as LayersByView);
-  }, [cloudFetched, cloudSession, PRODUCTS, initialTemplate, initialProduct]);
+  }, [cloudFetched, cloudSession, PRODUCTS, initialTemplate, initialProduct, editing]);
   const layers = layersByView[view];
   const setLayers = useCallback((next: Layer[] | ((prev: Layer[]) => Layer[])) => {
     setLayersByView(prev => ({
@@ -187,6 +209,69 @@ export function CustomizerScreen({ initialProduct, initialTemplate }: Props) {
   const [showGuides, setShowGuides] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
   const [show3D, setShow3D] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  // Track recently uploaded images for this session so users can re-drop
+  // them without re-uploading.
+  const [uploads, setUploads] = useState<Array<{ url: string; w: number; h: number }>>([]);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  async function onPickUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";  // allow re-uploading the same file
+    if (!file) return;
+    setUploading(true);
+    try {
+      const { url, width, height } = await uploadUserImage(file);
+      setUploads(prev => [{ url, w: width, h: height }, ...prev]);
+      const id = "l" + Date.now();
+      setLayers([...layers, {
+        id, type: "image", name: file.name,
+        src: url, natural_w: width, natural_h: height,
+        x: 0, y: 0, scale: 1, rot: 0,
+        visible: true, locked: false,
+      }]);
+      setSelectedId(id);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Upload failed";
+      setToast(msg.toUpperCase());
+      setTimeout(() => setToast(null), 2800);
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function downloadPng(mode: "print" | "design" | "mockup") {
+    setExporting(true);
+    try {
+      const views = allGarmentViews.filter(v => v.garment_id === product.garment);
+      const files: ExportedFile[] = await exportAllViews(
+        mode, layersByView, views,
+        { garment: product.garment, garmentColor },
+        { dpi: mode === "mockup" ? 150 : 300 },
+      );
+      if (files.length === 0) {
+        setToast("ADD A LAYER FIRST");
+        setTimeout(() => setToast(null), 2000);
+        return;
+      }
+      const stamp = new Date().toISOString().slice(0, 10);
+      const zipName = `${product.id}_${mode}_${stamp}.zip`;
+      triggerDownloadZip(files, zipName);
+      setToast(
+        files.length > 1
+          ? `DOWNLOADED ${mode.toUpperCase()} ZIP · ${files.length} PNGS`
+          : `DOWNLOADED ${mode.toUpperCase()} PNG`
+      );
+      setTimeout(() => setToast(null), 2400);
+    } catch (e) {
+      console.error(e);
+      setToast("EXPORT FAILED");
+      setTimeout(() => setToast(null), 2400);
+    } finally {
+      setExporting(false);
+    }
+  }
 
   const selected = layers.find(l => l.id === selectedId) || null;
 
@@ -256,6 +341,7 @@ export function CustomizerScreen({ initialProduct, initialTemplate }: Props) {
   saveSessionRef.current = saveSession;
   const firstSaveSkipped = useRef(false);
   useEffect(() => {
+    if (editing) return;     // edits to a cart item shouldn't pollute the cloud session
     if (!product) return;
     if (!cloudFetched) return;
     if (!firstSaveSkipped.current) { firstSaveSkipped.current = true; return; }
@@ -268,7 +354,7 @@ export function CustomizerScreen({ initialProduct, initialTemplate }: Props) {
       });
     }, 800);
     return () => clearTimeout(handle);
-  }, [product, garmentColor, view, layersByView, cloudFetched]);
+  }, [product, garmentColor, view, layersByView, cloudFetched, editing]);
 
   if (!product) {
     return <div className="container container--wide" style={{ paddingTop: 40 }}>Loading…</div>;
@@ -361,7 +447,51 @@ export function CustomizerScreen({ initialProduct, initialTemplate }: Props) {
 
           {activePanel === "images" && (
             <>
-              <div className="studio__panel-head"><span>YOUR LOGO</span></div>
+              <div className="studio__panel-head"><span>UPLOAD</span><span className="fg-muted">PNG · JPG · WEBP · SVG</span></div>
+              <div style={{ padding: 12 }}>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                  onChange={onPickUpload}
+                  style={{ display: "none" }}
+                />
+                <button
+                  className="btn btn--primary btn--sm full"
+                  style={{ justifyContent: "center" }}
+                  disabled={uploading}
+                  onClick={() => fileInputRef.current?.click()}>
+                  {uploading ? "UPLOADING…" : "+ UPLOAD IMAGE"}
+                </button>
+                <div className="mono fg-muted" style={{ fontSize: 10, marginTop: 6, textAlign: "center" }}>
+                  Max {Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)} MB
+                </div>
+              </div>
+
+              {uploads.length > 0 && (
+                <>
+                  <div className="studio__panel-head"><span>YOUR UPLOADS</span><span className="fg-muted">{uploads.length}</span></div>
+                  <div className="lib-grid">
+                    {uploads.map((u, i) => (
+                      <div key={i} className="lib-cell" style={{ padding: 4 }} onClick={() => {
+                        const id = "l" + Date.now();
+                        setLayers([...layers, {
+                          id, type: "image", name: "Uploaded image",
+                          src: u.url, natural_w: u.w, natural_h: u.h,
+                          x: 0, y: 0, scale: 1, rot: 0,
+                          visible: true, locked: false,
+                        }]);
+                        setSelectedId(id);
+                      }}>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={u.url} alt="" style={{ width: "100%", height: "100%", objectFit: "contain" }}/>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+
+              <div className="studio__panel-head"><span>BRAND LOGO</span></div>
               <div style={{ padding: 12 }}>
                 <div style={{ aspectRatio: "1/1", border: "var(--bw) solid var(--ink)", borderRadius: 4, background: "var(--paper-2)", display: "flex", alignItems: "center", justifyContent: "center" }}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -383,9 +513,6 @@ export function CustomizerScreen({ initialProduct, initialTemplate }: Props) {
                     setSelectedId(id);
                   }}>{s.label}</div>
                 ))}
-                <div className="lib-cell lib-cell--upload">
-                  <Icon.plus width="16" height="16"/><br/>UPLOAD
-                </div>
               </div>
             </>
           )}
@@ -463,6 +590,17 @@ export function CustomizerScreen({ initialProduct, initialTemplate }: Props) {
           <div style={{ display: "flex", gap: 8 }}>
             <button className="btn btn--sm" style={{ background: "var(--paper)" }} onClick={() => setShow3D(true)}>3D PREVIEW</button>
             <button className="btn btn--sm" style={{ background: "var(--paper)" }} onClick={shareDesign}>SHARE LINK</button>
+            <span style={{ width: 1, background: "var(--ink)", margin: "0 2px" }}/>
+            <span className="mono fg-muted" style={{ alignSelf: "center", fontSize: 10 }}>DOWNLOAD:</span>
+            <button className="btn btn--sm" style={{ background: "var(--paper)" }} onClick={() => downloadPng("mockup")} disabled={exporting} title="Garment silhouette + design (preview)">
+              MOCKUP
+            </button>
+            <button className="btn btn--sm" style={{ background: "var(--paper)" }} onClick={() => downloadPng("design")} disabled={exporting} title="Just the design, tight bbox, no crop">
+              DESIGN
+            </button>
+            <button className="btn btn--sm" style={{ background: "var(--paper)" }} onClick={() => downloadPng("print")} disabled={exporting} title="Layers within the cm print area">
+              PRINT
+            </button>
           </div>
         </div>
 
@@ -701,14 +839,18 @@ export function CustomizerScreen({ initialProduct, initialTemplate }: Props) {
               </div>
               <button className="btn btn--primary full" style={{ justifyContent: "center" }}
                       onClick={() => {
-                        addToCart({
-                          product, color: garmentColor, size: product.sizes[0], qty: 1,
-                          custom: true, design: layers,
+                        const size = editItem?.size
+                          ?? (initialSize && product.sizes.includes(initialSize) ? initialSize : product.sizes[0]);
+                        const payload = {
+                          product, color: garmentColor, size, qty: editItem?.qty ?? 1,
+                          custom: true, design: layersByView as Record<string, Layer[]>,
                           design_price_cents: priceBreakdown.total_cents,
-                        });
+                        };
+                        if (editItem) updateCartItem(editItem.id, payload);
+                        else addToCart(payload);
                         setRoute("cart");
                       }}>
-                ADD TO CART →
+                {editItem ? "UPDATE CART ITEM →" : "ADD TO CART →"}
               </button>
             </div>
           );

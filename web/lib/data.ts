@@ -236,6 +236,10 @@ export type TextLayer = BaseLayer & {
 export type ImageLayer = BaseLayer & {
   type: "image";
   src: string;
+  // width / height in pixels of the source asset. Used to preserve aspect
+  // ratio when rendering. Optional for back-compat with seeded layers.
+  natural_w?: number;
+  natural_h?: number;
 };
 
 export type ShapeLayer = BaseLayer & {
@@ -247,12 +251,14 @@ export type ShapeLayer = BaseLayer & {
 export type ViewKey = "front" | "back" | "sleeve";
 
 export type CartItem = {
+  id: string;
   product: Product;
   color: string;
   size: string;
   qty: number;
   custom?: boolean;
-  design?: Layer[];
+  // Full design state per view so edit mode can round-trip every view's layers.
+  design?: Record<string, Layer[]>;
   // Snapshotted price at add-to-cart time so the cart total doesn't change
   // if tier prices later get edited.
   design_price_cents?: number;

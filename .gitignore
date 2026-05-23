@@ -5,3 +5,8 @@ out
 *.tsbuildinfo
 .DS_Store
 .claude/settings.local.json
+
+# Tooling installed locally — not project source
+.agents/
+.claude/skills/
+skills-lock.json

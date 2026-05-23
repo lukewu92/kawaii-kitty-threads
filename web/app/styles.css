@@ -698,7 +698,13 @@ button { font-family: inherit; }
   display: flex;
   align-items: center;
   justify-content: center;
+  /* Lift above body::before grain (z-index 9999) so the artboard stays
+     clean of noise while the rest of the page keeps its paper texture. */
+  z-index: 10000;
 }
+
+/* Apply to any other artboard surface that shouldn't pick up grain. */
+.no-grain { position: relative; z-index: 10000; }
 .studio__canvas-inner {
   position: relative;
   width: 70%;

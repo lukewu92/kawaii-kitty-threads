@@ -342,9 +342,12 @@ function KonvaImageLayer({
 }) {
   const img = useImage(src);
   if (!img) return null;
-  // Default image footprint ~22.5 % of the print area; scale multiplies on top.
-  const w = 0.225 * printPx;
-  const h = 0.225 * printPx;
+  // Default image footprint ~22.5 % of the print area on its longer edge,
+  // then preserve aspect ratio on the other axis.
+  const naturalAspect = img.naturalHeight > 0 ? img.naturalWidth / img.naturalHeight : 1;
+  const longSide = 0.225 * printPx;
+  const w = naturalAspect >= 1 ? longSide : longSide * naturalAspect;
+  const h = naturalAspect >= 1 ? longSide / naturalAspect : longSide;
   return (
     <Group
       ref={registerRef}
